@@ -6,7 +6,7 @@
 // ============================================================================
 // VERSION TRACKING (single source of truth)
 // ============================================================================
-var WIZARD_VERSION = '4.7.0';
+var WIZARD_VERSION = '4.7.1';
 var WIZARD_BUILD_DATE = '2026-08-18';
 
 // Changelog (newest first)

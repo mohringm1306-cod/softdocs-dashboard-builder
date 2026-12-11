@@ -6,6 +6,10 @@ A wizard that builds dashboards for Softdocs Etrieve. No coding required. Pick a
 
 - **Corrected: the setup steps told you to put all six sources on your Content connection.** That is right on a tenant where one connection reaches both the Content tables and the `reporting.central_*` views, and wrong on a split install where those are separate databases. Step 1 now says which sources need which, and there is a troubleshooting entry for "Unable to load document folders. Form Tracker mode still works," which is what a split install looks like. The 403 entry was also wrong to suggest checking the connection: a wrong connection returns a 500. No code changed, so there is nothing to re-upload.
 
+## What's New in v4.7.1
+
+- **Fixed: approving from a dashboard's View link said "Required fields are missing," or the tab never loaded.** Central's review screen identifies the item by the `itemId` in the link, and that has to be the package **document** id. The generated View link passed the form's own id (`FormID`) instead. With the v4.6+ task link (`taskId` + `FormID`) the tab spins forever; with the older archive link (`packageId` + `FormID`) the form renders, but Approve and Decline refuse with "Required fields are missing." even when every field is filled. Both were proven on one live task, and the same task opened with `taskId` + the document id loaded and approved at once. The generated SQL now carries `PackageDocumentID` through `LatestPackage` and uses it as the `itemId` on the task link. The archive link for finished items is unchanged. Fix for an existing dashboard is two small pastes, under [Something Not Working?](#something-not-working).
+
 ## What's New in v4.7.0
 
 - **Fixed: View could not work at all on a row sitting in someone else's queue, and said nothing.** This is the last of four separate causes behind "View just spins," and the only one that was never a bug in the query. Central resolves an in-flight `taskId` link through `GET /flow/api/user-dashboard/packages?taskId=`, and that endpoint is scoped to the signed-in user: it returns the package when the task is the caller's, and `null` for everyone else. `null` leaves the tab on a blank page with a spinner and no error text. On a departmental dashboard, where the whole point is that you can see the whole department's work, that means every in-flight row looks broken to everybody except the one person it is assigned to. Nothing was wrong with the data, so no amount of checking the query would have found it.
@@ -343,6 +347,12 @@ Pick one, walk through the wizard, and download your finished dashboard. Upload 
 ---
 
 ## Something Not Working?
+
+* **Approve or Decline from the dashboard says "Required fields are missing," or View on an item in a queue never loads** -- Fixed in v4.7.1. The View link is handing Central the form's id where it needs the package document id. Check: open the item from Central's own **Submissions** list and compare the `itemId` in the address bar with the one your dashboard produced. If they differ, this is it. In your source query (Admin Settings > Sources), make two edits:
+  1. In the `LatestPackage` block, change `SELECT pd.SourceID, pd.PackageID,` to `SELECT pd.SourceID, pd.PackageID, pd.PackageDocumentID,`
+  2. In the `url` column, on the line that builds the `taskId` link, change the `itemId` value from `f.FormID` to `pd.PackageDocumentID`. Leave the `packageId` (finished items) line alone.
+
+  If your query has no `taskId` line at all, you are on v4.5 or older: paste the v4.6.2 `ActiveTask` block from the entry below first, then build the `url` column as `CASE WHEN tq.[Status] = 3 THEN '/central/submissions?taskId=' + <task id> + '&itemId=' + <PackageDocumentID> ELSE <your existing packageId link> END`. Save, then hard-refresh the dashboard with Ctrl+F5.
 
 * **View is greyed out and says "In someone's queue"** -- Working as intended as of v4.7.0, not a fault. Central only opens an item that is still in workflow for the person it is currently assigned to; for anyone else the link returns nothing and the tab sits on a spinner forever. Rather than hand you a link that cannot work, the dashboard now tells you where the item actually is. To open it, the assignee has to, or the item has to move on to you. Rows assigned to a group stay clickable, because you may be a member.
 * **View opens a tab that closes again with a red message** -- Also v4.7.0 and also intended. The dashboard asked Central whether it could open that item, Central said no, so the blank tab was closed instead of left spinning. The message names the queue the item is in when the dashboard knows it.

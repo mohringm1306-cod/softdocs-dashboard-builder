@@ -236,7 +236,7 @@ function generateFormsSQL() {
         '   ' + _Q.WH + ' f2.TemplateVersionID = ' + verFilter + ' ' + _Q.AN + ' f2.IsDraft = 0\n' +
         '),\n' +
         'LatestPackage ' + _Q.AS + ' (\n' +
-        '   ' + _Q.SL + ' pd.SourceID, pd.PackageID,\n' +
+        '   ' + _Q.SL + ' pd.SourceID, pd.PackageID, pd.PackageDocumentID,\n' +
         '      ' + _Q.RN + '() ' + _Q.OV + ' (' + _Q.PB + ' pd.SourceID ' + _Q.OB + ' pd.PackageID ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
         '   ' + _Q.FR + ' reporting.central_flow_PackageDocument pd\n' +
         '),\n' +
@@ -306,12 +306,17 @@ function generateFormsSQL() {
     // /flow/api/user-dashboard/packages?taskId= and that endpoint only resolves open tasks.
     // A garbage GUID is different: that one errors out visibly instead of hanging.
     // Do NOT 'simplify' this back to pd.Url: pd is the LatestPackage CTE, which
-    // projects only SourceID/PackageID/rn, and Url is not in the GROUP BY either.
+    // projects only SourceID/PackageID/PackageDocumentID/rn, and Url is not in the GROUP BY either.
     // That was tried in the public repo (a9dbe8c, 2026-03-17) and cannot run.
+    // v4.7.1: on the taskId route, itemId MUST be the package DOCUMENT id (PackageDocumentID),
+    // not the FormID. Central keys the review screen by itemId: with taskId + FormID the tab
+    // spins forever, and packageId + FormID renders the form but Approve/Decline refuse with
+    // "Required fields are missing." Both proven live 2026-12-11 on one task; taskId +
+    // PackageDocumentID loaded and approved at once. The archive route below keeps FormID.
     sql += ',\n' +
         '   ' + _Q.CS + ' ' + _Q.WN + ' tq.[Status] = 3\n' +
         "        " + _Q.TN + " '/central/submissions?taskId=' + " + _Q.CT + '(tq.TaskQueueID ' + _Q.AS + ' ' + _Q.VC + '(50))\n' +
-        "             + '&itemId=' + " + _Q.CT + '(f.FormID ' + _Q.AS + ' ' + _Q.VC + ')\n' +
+        "             + '&itemId=' + " + _Q.CT + '(pd.PackageDocumentID ' + _Q.AS + ' ' + _Q.VC + ')\n' +
         '        ' + _Q.EL + " '/central/submissions?packageId=' + " + _Q.CT + '(pd.PackageID ' + _Q.AS + ' ' + _Q.VC + '(50))\n' +
         "             + '&itemId=' + " + _Q.CT + '(f.FormID ' + _Q.AS + ' ' + _Q.VC + ')\n' +
         "             + '&focusMode=true'\n" +
@@ -338,7 +343,7 @@ function generateFormsSQL() {
 
     sql += '\n' + _Q.WH + ' f.TemplateVersionID = ' + verFilter + '\n' +
         '   ' + _Q.AN + ' f.IsDraft = 0\n' +
-        _Q.GB + ' f.FormID, f.Created, pd.PackageID, tq.TaskQueueID, tq.[Status]' + (hasWorkflow ? ', ps.Name' : '') + (hasAssignee && assigneeColName ? ', actor.[Name]' : '') + '\n' +
+        _Q.GB + ' f.FormID, f.Created, pd.PackageID, pd.PackageDocumentID, tq.TaskQueueID, tq.[Status]' + (hasWorkflow ? ', ps.Name' : '') + (hasAssignee && assigneeColName ? ', actor.[Name]' : '') + '\n' +
         _Q.OB + ' f.Created ' + _Q.DS;
 
     return sql;
