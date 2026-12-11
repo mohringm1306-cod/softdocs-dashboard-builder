@@ -50,63 +50,149 @@ var _Q = {
     PB:   'PART'  + 'ITION B' + 'Y'
 };
 
-function resetSQL() {
-    State.customSQL = null;
+// Store each override alongside the exact generated query it replaced. Any
+// change of template, folder, fields or query version forces reconciliation.
+function sourceSpecs() {
+    var dual = State.mode === 'combined';
+    return (dual ? ['content', 'forms'] : [State.mode]).map(function (kind) {
+        var label = kind === 'content' ? 'Content' : 'Forms';
+        return {
+            kind: kind,
+            name: (State.sourceName || 'Dashboard') + (dual ? '_' + label : ''),
+            file: (dual ? kind : 'integration') + '-query.html',
+            connection:
+                kind === 'content' ? 'Content (dbo tables)' : 'Central reporting (reporting.central_* views)',
+            base: kind === 'content' ? generateContentSQL() : generateFormsSQL()
+        };
+    });
+}
+
+function sourceQuery(spec) {
+    var edit = (State.sqlEdits || {})[spec.kind];
+    return edit && edit.base === spec.base ? edit.text : spec.base;
+}
+function editSource(kind, text) {
+    var spec = sourceSpecs().find(function (s) {
+        return s.kind === kind;
+    });
+    if (!State.sqlEdits) State.sqlEdits = {};
+    State.sqlEdits[kind] = { base: spec.base, text: text };
+    saveDraft();
+}
+function resetSQL(kind) {
+    if (kind && State.sqlEdits) delete State.sqlEdits[kind];
+    else {
+        State.customSQL = null;
+        if (!kind) State.sqlEdits = {};
+    }
     renderStep();
+    saveDraft();
 }
-
-function copySQL(e) {
-    var sql = State.customSQL || generateSQL();
-    var btn = e ? e.target.closest('button') : document.querySelector('.editor-toolbar button[onclick*="copySQL"]');
-
-    function onCopySuccess() {
-        if (!btn) return;
-        var originalHtml = btn.innerHTML;
-        btn.innerHTML = '<i class="bi bi-check"></i> Copied!';
-        btn.classList.add('active');
-        setTimeout(function() {
-            btn.innerHTML = originalHtml;
-            btn.classList.remove('active');
-        }, 2000);
-    }
-
-    function onCopyFail() {
-        var editor = document.getElementById('sqlEditor');
-        if (editor) {
-            editor.focus();
-            editor.select();
-            showToast('Text selected -- press Ctrl+C to copy.', 'info');
-        } else {
-            showToast('Copy failed. Please select the text manually and press Ctrl+C.', 'error');
-        }
-    }
-
+function copySQL(e, kind) {
+    var editor = document.getElementById('sqlEditor-' + kind);
+    if (!editor) return;
+    editor.focus();
+    editor.select();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(sql).then(onCopySuccess).catch(function() {
-            (typeof fallbackCopy === 'function' && fallbackCopy(sql)) ? onCopySuccess() : onCopyFail();
-        });
+        navigator.clipboard.writeText(editor.value).then(
+            function () {
+                showToast('SQL copied.', 'success');
+            },
+            function () {
+                showToast('Press Ctrl+C to copy the selected SQL.', 'info');
+            }
+        );
     } else {
-        (typeof fallbackCopy === 'function' && fallbackCopy(sql)) ? onCopySuccess() : onCopyFail();
+        showToast('Press Ctrl+C to copy the selected SQL.', 'info');
     }
 }
-
+// Older saved pages may still call this handler. Never rewrite SQL tokens.
 function formatSQL() {
     var editor = document.getElementById('sqlEditor');
-    if (!editor) return;
-    var sql = editor.value;
-    var keywords = [_Q.SL, _Q.FR, _Q.WH, _Q.AN, 'OR', _Q.LJ, _Q.IJ, _Q.RJ, _Q.OB, _Q.GB, _Q.HV, _Q.UN, _Q.LM];
-    keywords.forEach(function(kw) {
-        var regex = new RegExp('\\s+' + kw + '\\s+', 'gi');
-        sql = sql.replace(regex, '\n' + kw + ' ');
-    });
-    sql = sql.replace(/\n{3,}/g, '\n\n');
-    editor.value = sql.trim();
-    State.customSQL = editor.value;
+    if (editor) editor.value = editor.value.trim();
 }
-
-// ============================================================================
-// QUERY GENERATION
-// ============================================================================
+function pendingQueryReview() {
+    return (
+        !!State.customSQL ||
+        sourceSpecs().some(function (spec) {
+            var e = (State.sqlEdits || {})[spec.kind];
+            return e && (e.base !== spec.base || !e.text.trim());
+        })
+    );
+}
+function renderQueryEditors() {
+    var html = '';
+    if (State.customSQL) {
+        html +=
+            '<details open><summary>Previous custom SQL needs review</summary><p>Copy the edits you want into the current source editors. Review the template and field list before clearing this copy.</p>' +
+            '<textarea class="sql-editor" readonly>' +
+            escapeHtml(State.customSQL) +
+            '</textarea>' +
+            '<button onclick="State.customSQL=null;saveDraft();renderStep()">Clear previous copy after review</button></details>';
+    }
+    return (
+        html +
+        sourceSpecs()
+            .map(function (spec) {
+                var old = (State.sqlEdits || {})[spec.kind];
+                var stale = old && old.base !== spec.base;
+                var key = "'" + spec.kind + "'";
+                var section =
+                    '<h5>' +
+                    escapeHtml(spec.name) +
+                    '</h5><p>' +
+                    escapeHtml(spec.file) +
+                    ' · ' +
+                    escapeHtml(spec.connection) +
+                    '</p>';
+                if (stale)
+                    section +=
+                        '<p>The source changed. Copy any edits you still need, then reset or edit the current query below.</p><textarea class="sql-editor" readonly>' +
+                        escapeHtml(old.text) +
+                        '</textarea>';
+                if (!State.advancedMode && !stale && !State.customSQL)
+                    return (
+                        '<details><summary>' +
+                        escapeHtml(spec.name) +
+                        ' · View SQL</summary>' +
+                        section +
+                        '<pre>' +
+                        escapeHtml(sourceQuery(spec)) +
+                        '</pre></details>'
+                    );
+                return (
+                    section +
+                    '<div class="editor-toolbar"><button onclick="resetSQL(' +
+                    key +
+                    ')">Reset source</button><button onclick="copySQL(event,' +
+                    key +
+                    ')">Copy</button></div>' +
+                    '<textarea class="sql-editor" id="sqlEditor-' +
+                    spec.kind +
+                    '" spellcheck="false" oninput="editSource(' +
+                    key +
+                    ',this.value)">' +
+                    escapeHtml(sourceQuery(spec)) +
+                    '</textarea>'
+                );
+            })
+            .join('')
+    );
+}
+function projectedField(id, selected) {
+    var c = State.styleConfig || {},
+        style = State.selectedStyle;
+    var extra = [];
+    if (['expandable', 'pdf-signatures', 'award-nominations'].includes(style)) extra = c.detailFields || [];
+    if (style === 'survey-analytics') extra = [c.ratingField, c.commentField, c.departmentField];
+    if (style === 'cards-dashboard')
+        extra = [c.cardTitleField, c.cardStatusField, c.cardLeadField, c.cardBudgetField];
+    if (style === 'alpha-split') extra = [c.nameField];
+    if (style === 'pdf-signatures') extra = extra.concat(['Signature']);
+    return selected.concat(extra).some(function (v) {
+        return v != null && String(id) === String(v);
+    });
+}
 
 function generateSQL() {
     if (State.mode === 'content') {
@@ -124,7 +210,7 @@ function generateContentSQL() {
     var docTypes = SimulatedData.documentTypes[(area && area.id)] || [];
     var selectedDocs = docTypes.filter(function(d) { return State.selectedDocTypes.includes(d.id); });
     var fields = SimulatedData.keyFields[(area && area.id)] || [];
-    var selectedFields = fields.filter(function(f) { return State.selectedFields.includes(f.id); });
+    var selectedFields = fields.filter(function(f) { return projectedField(f.id, State.selectedFields); });
 
     var docTypeList = selectedDocs.map(function(d) { return "'" + escapeSQL(d.name) + "'"; }).join(',\n      ');
 
@@ -200,7 +286,7 @@ function generateSwimlaneConfig() {
                 config += '--   Filter: ' + escapeSQL(f.fieldName).replace(/[\r\n]/g, '') + ' ' + _Q.IN + ' (' + vals + ')\n';
             });
         } else {
-            config += '--   Filter: (none - shows all remaining items)\n';
+            config += '--   Filter: (none - shows all items)\n';
         }
     });
     config += '-- =============================================\n';
@@ -210,7 +296,7 @@ function generateSwimlaneConfig() {
 function generateFormsSQL() {
     var template = State.selectedTemplate;
     var inputs = SimulatedData.formInputIds[(template && template.id)] || [];
-    var selectedInputs = inputs.filter(function(i) { return State.selectedInputIds.includes(i.id); });
+    var selectedInputs = inputs.filter(function(i) { return projectedField(i.id, State.selectedInputIds); });
 
     var fieldPivots = selectedInputs.map(function(inp) {
         return '   ' + _Q.MX + '(' + _Q.CS + ' ' + _Q.WN + ' iv.InputID = \'' + escapeSQL(inp.id) + '\' ' + _Q.TN + ' iv.Value ' + _Q.EN + ') ' + _Q.AS + ' [' + escapeBracket(inp.label) + ']';
@@ -236,15 +322,21 @@ function generateFormsSQL() {
         '   ' + _Q.WH + ' f2.TemplateVersionID = ' + verFilter + ' ' + _Q.AN + ' f2.IsDraft = 0\n' +
         '),\n' +
         'LatestPackage ' + _Q.AS + ' (\n' +
-        '   ' + _Q.SL + ' pd.SourceID, pd.PackageID, pd.PackageDocumentID,\n' +
-        '      ' + _Q.RN + '() ' + _Q.OV + ' (' + _Q.PB + ' pd.SourceID ' + _Q.OB + ' pd.PackageID ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
+        '   ' + _Q.SL + ' pd.SourceID, pd.PackageID, pd.PackageDocumentID, pkg.[Status] PackageStatus,\n' +
+        '      COALESCE(pd.SubmissionDate, pkg.CreateDate) SubmittedAt,\n' +
+        '      ' + _Q.RN + '() ' + _Q.OV + ' (' + _Q.PB + ' pd.SourceID\n' +
+        '         ' + _Q.OB + ' COALESCE(pd.SubmissionDate, pkg.CreateDate) ' + _Q.DS + ',\n' +
+        '                  pkg.CreateDate ' + _Q.DS + ', pd.PackageDocumentID ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
         '   ' + _Q.FR + ' reporting.central_flow_PackageDocument pd\n' +
+        '   ' + _Q.IJ + ' reporting.central_forms_TemplateVersion tv ' + _Q.ON + ' tv.Code = pd.SourceTypeCode\n' +
+        '      ' + _Q.AN + ' tv.TemplateVersionID = ' + verFilter + '\n' +
+        '   ' + _Q.LJ + ' reporting.central_flow_Package pkg ' + _Q.ON + ' pkg.PackageID = pd.PackageID\n' +
         '),\n' +
         'ActiveTask ' + _Q.AS + ' (\n' +
         '   ' + _Q.SL + ' tq.*,\n' +
         '      ' + _Q.RN + '() ' + _Q.OV + ' (' + _Q.PB + ' tq.PackageId\n' +
         '         ' + _Q.OB + ' ' + _Q.CS + ' ' + _Q.WN + ' tq.[Status] = 3 ' + _Q.TN + ' 0 ' + _Q.EL + ' 1 ' + _Q.EN + ',\n' +
-        '                  tq.LastUpdateDate ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
+        '                  tq.LastUpdateDate ' + _Q.DS + ', tq.TaskQueueID ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
         '   ' + _Q.FR + ' reporting.central_flow_TaskQueue tq\n' +
         '   ' + _Q.WH + ' tq.[Status] ' + _Q.NI + ' (7, 8)\n' +
         ')\n' +
@@ -257,8 +349,8 @@ function generateFormsSQL() {
         '-- NOTE: LatestPackage + ActiveTask collapse each form to its most recent package and\n' +
         '-- current task, so a resubmitted form or a parallel / multi-signer step shows as ONE\n' +
         '-- row, not one row per package or per active task.\n' +
-        '-- NOTE: if you add more TemplateVersionIDs to the WHERE clause below, add them to the\n' +
-        '-- LatestInput filter above too, so forms on those versions still get their field values.\n';
+        '-- NOTE: scope the outer form filter, LatestInput and LatestPackage to the same template\n' +
+        '-- versions when adapting these queries for a historical register.\n';
 
     var sql = '-- ' + escapeSQL(State.dashboardTitle || 'Forms Dashboard') + '\n' +
         '-- Source: ' + escapeSQL(State.sourceName || 'FormsSource') + '\n' +
@@ -268,7 +360,7 @@ function generateFormsSQL() {
         cte +
         _Q.SL + '\n' +
         '   f.FormID,\n' +
-        '   ' + _Q.CV + '(' + _Q.VC + '(10), f.Created, 101) ' + _Q.AS + ' SubmittedDate';
+        '   ' + _Q.CV + '(' + _Q.VC + '(10), pd.SubmittedAt, 101) ' + _Q.AS + ' SubmittedDate';
 
     if (fieldPivots) {
         sql += ',\n' + fieldPivots;
@@ -278,17 +370,18 @@ function generateFormsSQL() {
         sql += ',\n   ' + _Q.RP + "(ps.Name, '_', ' ') " + _Q.AS + ' CurrentStepName';
     }
 
-    // FormStatus: computed from TaskQueue LEFT JOIN
-    // NULL = Completed (no active task), 9999 = Error (package stuck/failed), else In Progress
+    // A missing queue row does not establish completion. Only an open
+    // task on an active package may supply a decision target.
     sql += ',\n   ' + _Q.CS +
-        ' ' + _Q.WN + ' tq.TaskQueueID ' + _Q.IS + ' ' + _Q.NL + ' ' + _Q.TN + " 'Completed'" +
-        ' ' + _Q.WN + ' tq.[Status] = 9999 ' + _Q.TN + " 'Error'" +
-        ' ' + _Q.EL + " 'In Progress' " + _Q.EN + ' ' + _Q.AS + ' FormStatus';
+        ' ' + _Q.WN + " pd.PackageStatus = 100 " + _Q.TN + " 'Completed'" +
+        ' ' + _Q.WN + " tq.[Status] = 9999 " + _Q.TN + " 'Error'" +
+        ' ' + _Q.WN + " pd.PackageStatus = 2 " + _Q.AN + " tq.[Status] = 3 " + _Q.TN + " 'In Progress'" +
+        ' ' + _Q.EL + " 'Unresolved' " + _Q.EN + ' ' + _Q.AS + ' FormStatus';
 
-    // TaskID: expose TaskQueueID for Central API workflow actions (Lock + PutWorkQueue)
     var style = State.selectedStyle || 'simple-status';
     if (style === 'workflow-actions' || style === 'bulk-actions') {
-        sql += ',\n   tq.TaskQueueID ' + _Q.AS + ' TaskID';
+        sql += ',\n   ' + _Q.CS + ' ' + _Q.WN + ' pd.PackageStatus = 2 ' + _Q.AN +
+            ' tq.[Status] = 3 ' + _Q.TN + ' tq.TaskQueueID ' + _Q.EN + ' ' + _Q.AS + ' TaskID';
     }
 
     // Assignee: resolve ActorId GUID to display name via Actor table
@@ -314,7 +407,7 @@ function generateFormsSQL() {
     // "Required fields are missing." Both proven live 2026-12-11 on one task; taskId +
     // PackageDocumentID loaded and approved at once. The archive route below keeps FormID.
     sql += ',\n' +
-        '   ' + _Q.CS + ' ' + _Q.WN + ' tq.[Status] = 3\n' +
+        '   ' + _Q.CS + ' ' + _Q.WN + ' pd.PackageStatus = 2 ' + _Q.AN + ' tq.[Status] = 3\n' +
         "        " + _Q.TN + " '/central/submissions?taskId=' + " + _Q.CT + '(tq.TaskQueueID ' + _Q.AS + ' ' + _Q.VC + '(50))\n' +
         "             + '&itemId=' + " + _Q.CT + '(pd.PackageDocumentID ' + _Q.AS + ' ' + _Q.VC + ')\n' +
         '        ' + _Q.EL + " '/central/submissions?packageId=' + " + _Q.CT + '(pd.PackageID ' + _Q.AS + ' ' + _Q.VC + '(50))\n' +
@@ -343,8 +436,8 @@ function generateFormsSQL() {
 
     sql += '\n' + _Q.WH + ' f.TemplateVersionID = ' + verFilter + '\n' +
         '   ' + _Q.AN + ' f.IsDraft = 0\n' +
-        _Q.GB + ' f.FormID, f.Created, pd.PackageID, pd.PackageDocumentID, tq.TaskQueueID, tq.[Status]' + (hasWorkflow ? ', ps.Name' : '') + (hasAssignee && assigneeColName ? ', actor.[Name]' : '') + '\n' +
-        _Q.OB + ' f.Created ' + _Q.DS;
+        _Q.GB + ' f.FormID, f.Created, pd.PackageID, pd.PackageDocumentID, pd.SubmittedAt, pd.PackageStatus, tq.TaskQueueID, tq.[Status]' + (hasWorkflow ? ', ps.Name' : '') + (hasAssignee && assigneeColName ? ', actor.[Name]' : '') + '\n' +
+        _Q.OB + ' pd.SubmittedAt ' + _Q.DS;
 
     return sql;
 }
@@ -359,7 +452,7 @@ function generateCombinedSQL() {
         '-- Content (dbo.*) and Central Forms (reporting.*) return different row\n' +
         '-- shapes, so they are two queries merged in the dashboard at runtime.\n' +
         '--\n' +
-        '-- Create two Sources in Etrieve Central (both use the Etrieve Content connection):\n' +
+        '-- Create two Sources in Etrieve Central (use the appropriate connection for each query):\n' +
         '--   1. Content source: ' + sourceName + '_Content\n' +
         '--      (paste the query ABOVE this banner)\n' +
         '--   2. Forms source:   ' + sourceName + '_Forms\n' +
@@ -387,7 +480,8 @@ function highlightSQL(sql) {
 }
 
 function downloadDashboard() {
-    var files = generateDashboardFiles();
+    var files;
+    try { files = generateDashboardFiles(); } catch (err) { showToast(err.message, 'error'); return; }
     // Remember this build in "My Dashboards" so it can be reopened and edited later.
     if (typeof saveDashboardToLibrary === 'function') { try { saveDashboardToLibrary(true); } catch (e) {} }
     if (typeof JSZip === 'undefined') {
@@ -438,6 +532,7 @@ function generateColumnDefinitions() {
         }
     } else if (State.mode === 'combined') {
         columns.push("        { field: 'RecordType', label: 'Type', type: 'text' }");
+        columns.push("        { field: 'SubmittedDate', label: 'Submitted', type: 'date' }", "        { field: 'FormStatus', label: 'Status', type: 'text' }");
         columns.push("        { field: 'DocumentType', label: 'Document Type', type: 'text' }");
         var docFields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
         docFields.filter(function(f) { return State.selectedFields.includes(f.id); }).forEach(function(f) {

@@ -146,9 +146,9 @@ function previewWorkflowActions(columns, swimlanes) {
         var rowCount = idx === 0 ? 3 : 2;
         var data = generateFakePreviewData(displayCols, rowCount);
         var color = stepColors[idx % stepColors.length];
-        var rawActions = (State.styleConfig.workflowActions || {})[sl.name] || ['Approve', 'Deny'];
+        var rawActions = (State.styleConfig.workflowActions || {})[sl.name] || [];
         // Normalize: actions can be strings ('Approve') or objects ({label, icon, btnStyle})
-        var actions = rawActions.map(function(a) { return typeof a === 'string' ? a : (a.label || 'Action'); });
+        var actions = rawActions.map(function(a) { return typeof a === 'string' ? a : (a.label || 'Action'); }).filter(function(a){return a==='Approve'||a==='Deny';});
 
         var thHtml = displayCols.map(function(col) {
             return '<th class="preview-sortable-th">' + escapeHtml(col) +
@@ -227,7 +227,7 @@ function previewPdfSignatures(columns, swimlanes) {
             var rowHtml = '<tr' + (showDetail ? ' style="background:#f0f7f4;"' : '') + '>' +
                 '<td><span style="cursor:pointer;color:var(--primary);font-weight:bold;">' + (showDetail ? '&#8722;' : '+') + '</span></td>' +
                 displayCols.map(function(col) { return '<td>' + escapeHtml(row[col] || '-') + '</td>'; }).join('') +
-                '<td><span class="preview-view-btn"><i class="bi bi-file-pdf" style="color:#dc3545;"></i> PDF</span> ' +
+                '<td><span class="preview-view-btn"><i class="bi bi-file-pdf" style="color:#dc3545;"></i> Print / Save PDF</span> ' +
                 '<span class="preview-view-btn"><i class="bi bi-eye"></i></span></td></tr>';
             if (showDetail) {
                 var sigHtml = sigStatuses.map(function(s) {
@@ -265,7 +265,7 @@ function previewBulkActions(columns, swimlanes) {
     var html = '<div style="background:#f8f9fa;padding:6px 10px;border-radius:6px;margin-bottom:8px;display:flex;gap:4px;align-items:center;flex-wrap:wrap;">' +
         '<span style="padding:3px 8px;background:#28a745;color:#fff;border-radius:4px;font-size:0.6rem;font-weight:600;cursor:pointer;"><i class="bi bi-check-circle"></i> Bulk Approve (0)</span>' +
         '<span style="padding:3px 8px;background:#dc3545;color:#fff;border-radius:4px;font-size:0.6rem;font-weight:600;cursor:pointer;"><i class="bi bi-x-circle"></i> Bulk Deny (0)</span>' +
-        '<span style="padding:3px 8px;background:#17a2b8;color:#fff;border-radius:4px;font-size:0.6rem;font-weight:600;cursor:pointer;"><i class="bi bi-arrow-repeat"></i> Reassign</span>' +
+        '<span style="padding:3px 8px;background:#17a2b8;color:#fff;border-radius:4px;font-size:0.6rem;font-weight:600;cursor:pointer;"><i class="bi bi-arrow-repeat"></i> Log request</span>' +
         '<span style="margin-left:auto;padding:3px 8px;background:#ffc107;color:#333;border-radius:4px;font-size:0.6rem;font-weight:600;cursor:pointer;"><i class="bi bi-download"></i> Export Selected</span>' +
     '</div>';
 

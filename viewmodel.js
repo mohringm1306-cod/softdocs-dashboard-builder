@@ -67,7 +67,7 @@ define([
         if (_cache.areas !== null) return $.Deferred().resolve(_cache.areas).promise();
         return integration.all(areasIntegrationName).then(function(data) {
             _cache.areas = data.map(function(row) {
-                return { id: row.id || row.CatalogID, name: row.name || row.Name, description: row.description || row.Description || '' };
+                return { id: Number(row.id == null ? row.CatalogID : row.id), name: row.name || row.Name, description: row.description || row.Description || '' };
             });
             return _cache.areas;
         });
@@ -82,7 +82,7 @@ define([
         if (_cache.documentTypes[areaId] !== undefined) return $.Deferred().resolve(_cache.documentTypes[areaId]).promise();
         return integration.all(docTypesIntegrationName, { CatalogID: areaId }).then(function(data) {
             _cache.documentTypes[areaId] = data.map(function(row) {
-                return { id: row.id || row.DocumentTypeID, name: row.name || row.Name, code: row.code || row.Code || '' };
+                return { id: Number(row.id == null ? row.DocumentTypeID : row.id), name: row.name || row.Name, code: row.code || row.Code || '' };
             });
             return _cache.documentTypes[areaId];
         });
@@ -109,7 +109,7 @@ define([
                 if (partyId != null && partyId !== '' && partyId !== 0) {
                     rawType = 'party';
                 }
-                return { id: row.id || row.FieldID, name: row.name || row.Name, type: rawType, alias: row.alias || row.Name || '' };
+                return { id: Number(row.id == null ? row.FieldID : row.id), name: row.name || row.Name, type: rawType, alias: row.alias || row.Name || '' };
             });
             return _cache.keyFields[areaId];
         });
@@ -123,7 +123,7 @@ define([
         if (_cache.formTemplates !== null) return $.Deferred().resolve(_cache.formTemplates).promise();
         return integration.all(formTemplatesIntegrationName).then(function(data) {
             _cache.formTemplates = data.map(function(row) {
-                return { id: row.id || row.TemplateVersionID, name: row.name || row.Name, templateId: row.templateId || row.TemplateID };
+                return { id: Number(row.id == null ? row.TemplateVersionID : row.id), name: row.name || row.Name, templateId: row.templateId || row.TemplateID };
             });
             return _cache.formTemplates;
         });
@@ -283,6 +283,22 @@ define([
         // No form defaults needed for the wizard
     };
 
+    // A draft can load both metadata sets concurrently. A later click
+    // supersedes only earlier requests of the same kind.
+    var pending = {};
+    function busy() {
+        window.builderLoading = !!(pending.area || pending.template);
+        $('.loading').toggle(window.builderLoading);
+    }
+    window.cancelBuilderLoads = function(){ pending = {}; busy(); };
+    function begin(kind) {
+        var token = pending[kind] = {};
+        busy();
+        return function() {
+            if (pending[kind] !== token) return false;
+            delete pending[kind]; busy(); return true;
+        };
+    }
     vm.afterLoad = function() {
         // Wire up dynamic data loading for wizard steps that need on-demand data
         // When the wizard navigates to a step that needs doc types or key fields,
@@ -293,22 +309,22 @@ define([
         var _origSelectArea = window.selectArea;
         if (typeof _origSelectArea === 'function' && !_origSelectArea._isVMWrapped) {
             window.selectArea = function(areaId, keepSelections) {
-                var loading = $('.loading');
-                if (loading.length) loading.show();
+                var finish = begin('area');
 
                 // Single-call .then(ok, err) - jQuery < 3.0 safe (avoids .fail() on transformed promise)
                 $.when(loadDocTypes(areaId), loadKeyFields(areaId)).then(function() {
+                    if (!finish()) return;
                     // Update SimulatedData with newly loaded data
                     window.SimulatedData.documentTypes[areaId] = _cache.documentTypes[areaId];
                     window.SimulatedData.keyFields[areaId] = _cache.keyFields[areaId];
 
                     // Call original function
                     _origSelectArea(areaId, keepSelections);
-                    if (loading.length) loading.hide();
                 }, function() {
+                    if (!finish()) return;
                     safeToast('Unable to load document types for this folder. Try a different folder.', 'error');
-                    _origSelectArea(areaId, keepSelections);
-                    if (loading.length) loading.hide();
+                    window.State.selectedArea = null;
+                    renderStep();
                 });
             };
             window.selectArea._isVMWrapped = true;
@@ -329,23 +345,23 @@ define([
                     console.warn('[VM selectTemplate] Template not found in cache for id:', templateId, '- workflow steps may not load correctly');
                     tId = templateId; // fallback: best-effort, may be wrong ID type
                 }
-                var loading = $('.loading');
-                if (loading.length) loading.show();
+                var finish = begin('template');
 
                 // Single-call .then(ok, err) - jQuery < 3.0 safe (avoids .fail() on transformed promise)
                 $.when(loadFormInputs(tvId), loadWorkflowSteps(tId)).then(function() {
+                    if (!finish()) return;
                     console.log('[VM selectTemplate] Loaded formInputIds for', tvId, ':', (_cache.formInputIds[tvId] || []).length, 'inputs');
                     console.log('[VM selectTemplate] keepSelections:', keepSelections, 'current selectedInputIds:', window.State ? window.State.selectedInputIds.length : 'N/A');
                     window.SimulatedData.formInputIds[tvId] = _cache.formInputIds[tvId];
                     window.SimulatedData.workflowSteps[tId] = _cache.workflowSteps[tId];
 
                     _origSelectTemplate(templateId, keepSelections);
-                    if (loading.length) loading.hide();
                 }, function(err) {
+                    if (!finish()) return;
                     console.error('[VM selectTemplate] FAILED for tvId:', tvId, 'tId:', tId, err);
                     safeToast('Unable to load form fields. Try selecting a different form.', 'error');
-                    _origSelectTemplate(templateId, keepSelections);
-                    if (loading.length) loading.hide();
+                    window.State.selectedTemplate = null;
+                    renderStep();
                 });
             };
             window.selectTemplate._isVMWrapped = true;

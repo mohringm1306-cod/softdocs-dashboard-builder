@@ -2,6 +2,8 @@
 
 Full instructions with screenshots are in the [README](README.md). This is the short version.
 
+**Already have a dashboard?** [Check the published version](README.md#check-a-published-dashboard) and [follow the migration steps](README.md#upgrading-an-existing-dashboard). Installing the builder leaves existing dashboards unchanged.
+
 ## Prerequisites
 
 - [ ] Etrieve Cloud (or on-prem with Hybrid Server)
@@ -47,9 +49,18 @@ Go to **Admin Settings > Forms**, create a new form, and upload all 12 files:
 
 Open the form's settings, go to the **Connect** tab, and check **Get** for all 6 `WizardBuilder_*` sources.
 
-### 4. Open and Go
+### 4. Check the builder
 
-Open the form in Etrieve. Pick a mode, walk through the wizard, save the generated files, and upload them as a new form.
+- [ ] Open the builder and confirm v4.8.0 in the footer.
+- [ ] Confirm that the folder and template pickers return the expected choices.
+- [ ] Choose a mode and style, finish the wizard, download the dashboard and export the build JSON.
+
+### 5. Install and test the dashboard
+
+- [ ] Open the downloaded `README.html`. Create the listed Get sources from the query files. Combined requires one for Content and one for Forms.
+- [ ] For Hybrid features, review the SQL in `schema.html` and the generated Get and Add commands. Configure the server-supplied personal ID wherever the command uses `@ErpId`.
+- [ ] Upload `index.html`, `configuration.js` and `viewmodel.js` to a separate Classic form. Attach the named actions on Connect and leave Run on Load unchecked.
+- [ ] Verify permissions, dates, open and archived links, exports and any workflow decisions with test records. See the [dashboard installation guide](README.md#install-the-generated-dashboard).
 
 ---
 

@@ -6,10 +6,11 @@
 // ============================================================================
 // VERSION TRACKING (single source of truth)
 // ============================================================================
-var WIZARD_VERSION = '4.7.1';
-var WIZARD_BUILD_DATE = '2026-08-18';
+var WIZARD_VERSION = '4.8.0';
+var WIZARD_BUILD_DATE = '2026-12-11';
 
 // Changelog (newest first)
+// 4.8.0 (2026-12-11) - Workflow, lifecycle, combined data and export corrections. See README for migrations.
 // 4.7.0 (2026-08-18) - Generated dashboards no longer offer a View link that cannot work. Central resolves an in-flight item through /flow/api/user-dashboard/packages?taskId=, which is scoped to the signed-in user: it answers null for anyone but the assignee, and null leaves the tab spinning with no error. View is now built in ONE place for every style (_viewLink), renders disabled with the reason when the row sits in another person's queue, and probes that endpoint on click so a null answer closes the blank tab and says why. Group queues and dashboards built without the Assignee column keep the old behavior. Also: a Diagnostics strip in the page collects the failures that used to reach only console.error (data-source errors, filter fields that match no column, blocked View links) with a Copy for support button, so the dashboard owner can paste facts into a ticket without opening developer tools.
 // 4.5   (2026-07-23) - Generated README + query SQL now emit as .html (rendered setup guide + copy-friendly SQL code boxes) so they upload to the Etrieve form and stay saved in the cloud (.md/.sql are rejected by form upload). Download popup scales to any screen (dvh cap, pinned buttons, single-row scrollable file tabs) and adds a "Save all files" button. Search/filter box on every long picker (forms, folder, document types, fields), remembered across multi-select re-renders. Mode naming unified across welcome cards, header badge, and progress title (Document Lookup / Form Tracker / Combined View); combined form step retitled "Choose a Form"; Access Control jargon removed.
 // 4.4   (2026-07-17) - Generated dashboards: collapsible "Overview" chart (inline-SVG counts per swimlane, updates on search/filter/sort) and a date-range filter (forms SubmittedDate / a content date field; omitted in combined mode where documents have no date). Wizard: pre-flight review on the finish step (warns on blank required field mappings, multiple filterless swimlanes, no data columns, missing source name); Import/Export build files (portable .json) so a build can move between browsers, machines, or teammates instead of living only in this browser's storage. Runtime text search was already built in. Also standardized survey/cards to resolve field id -> SQL column (were rendering blank) and combined-mode field pickers now include form inputs, suffixed "(form)".
@@ -271,6 +272,7 @@ var State = {
 
     // Advanced mode - custom SQL edits
     customSQL: null,
+    sqlEdits: {},
 
     // Style-specific config
     styleConfig: {
@@ -317,10 +319,7 @@ var State = {
         databaseName: ''
     },
 
-    // Security-first access control
-    // When enabled, data is only loaded if the user belongs to the power group.
-    // Non-power users get a filtered integration call (per-swimlane) so unauthorized
-    // data never reaches the browser.
+    // The group check controls client visibility. Source SQL governs row access.
     securityConfig: {
         enabled: false,
         powerGroupId: '',     // Azure AD group ID for supervisors/power users
@@ -447,7 +446,7 @@ var DashboardStyles = [
         requiresSQL: false,
         features: [
             'Color-coded swimlane headers per workflow step',
-            'Approve / Deny / custom action buttons on every row',
+            'Approve / Deny buttons on every row',
             'Confirmation dialog before any action executes',
             'Direct Central API calls for instant workflow transitions'
         ],
@@ -472,7 +471,7 @@ var DashboardStyles = [
         requiresSQL: false,
         features: [
             'Expandable rows show signature status and document details',
-            'PDF link opens rendered form directly in browser',
+            'Print the displayed record summary or save it as PDF',
             'Built for compliance tracking and incident management'
         ],
         warnings: [],
@@ -529,7 +528,7 @@ var DashboardStyles = [
         requiresSQL: true,
         features: [
             'Named voter columns with color-coded headers',
-            'Vote buttons: Approve, Deny, Need More Info',
+            'Vote buttons: Approve, Deny, Abstain',
             'Tracks who voted and shows vote status per member',
             'Member slot auto-detection based on logged-in user'
         ],
@@ -566,7 +565,7 @@ var DashboardStyles = [
         icon: 'bi-pc-display',
         category: 'Advanced',
         modes: ['forms', 'combined'],
-        description: 'Bulk checkboxes, approve/deny/reassign, row action menus, and export selected. Approve/Deny use Central Flow API directly.',
+        description: 'Bulk checkboxes, approve/deny and log reassignment requests, row action menus, and export selected. Approve/Deny use Central Flow API directly.',
         bestFor: 'Approval queues with bulk operations',
         examples: 'IT Equipment Requests, Procurement Reviews',
         requiresSQL: false,
@@ -575,12 +574,12 @@ var DashboardStyles = [
             'Bulk Approve and Bulk Deny via Central Flow API (cloud-only)',
             'Per-row action menu with quick approve/deny',
             'Export selected items to CSV',
-            'Optional Reassign feature (requires Hybrid Server if configured)'
+            'Optional reassignment request log (requires Hybrid Server if configured)'
         ],
         warnings: [
-            'This is interactive: staff approve/deny/reassign from the dashboard',
+            'This is interactive: staff approve/deny and log reassignment requests from the dashboard',
             'Users must have workflow permissions in Central for the items they act on',
-            'Reassign feature requires Hybrid Server connection (optional)'
+            'Reassignment logging requires Hybrid Server connection (optional)'
         ],
         setupSteps: ['Create cloud integration source', 'Upload dashboard files to Etrieve', 'Ensure users have workflow permissions']
     }
@@ -686,6 +685,7 @@ function clearDraft() {
 }
 
 function restoreDraft(draft) {
+    if (window.cancelBuilderLoads) window.cancelBuilderLoads();
     // Restore all state properties
     State.mode = draft.mode;
     State.currentStep = draft.currentStep || 0;
@@ -704,7 +704,8 @@ function restoreDraft(draft) {
     State.selectedInputIds = draft.selectedInputIds || [];
     State.selectedWorkflowSteps = draft.selectedWorkflowSteps || [];
     State.swimlanes = draft.swimlanes || [];
-    State.customSQL = draft.customSQL;
+    State.customSQL = draft.customSQL || null;
+    State.sqlEdits = draft.sqlEdits || {};
     if (draft.styleConfig) {
         Object.assign(State.styleConfig, draft.styleConfig);
     }
@@ -940,6 +941,7 @@ function resetWizard() {
         }
     }
 
+    if (window.cancelBuilderLoads) window.cancelBuilderLoads();
     // Reset all state
     State.mode = null;
     State.currentStep = 0;
@@ -959,6 +961,7 @@ function resetWizard() {
     State.selectedWorkflowSteps = [];
     State.swimlanes = [];
     State.customSQL = null;
+    State.sqlEdits = {};
     State.styleConfig = {
         detailFields: [], nameField: null, alphaRanges: [['A','H'],['I','P'],['Q','Z']],
         filterChips: ['All','High Priority','30+ Days','60+ Days'],
@@ -1141,7 +1144,7 @@ function getSteps() {
             const swimIdx = steps.findIndex(s => s.id === 'swimlanes');
             if (swimIdx >= 0) {
                 var extraCloned = extra.map(s => Object.assign({}, s));
-                steps.splice.apply(steps, [swimIdx, 0].concat(extraCloned));
+                steps.splice.apply(steps, [swimIdx + (State.selectedStyle === 'workflow-actions' ? 1 : 0), 0].concat(extraCloned));
             }
         }
     }
@@ -1156,6 +1159,7 @@ function getSteps() {
 }
 
 function nextStep() {
+    if (window.builderLoading) { showToast('Wait for the selected source to load.', 'warning'); return; }
     const steps = getSteps();
 
     // Validate current step before advancing
@@ -1238,6 +1242,7 @@ function nextStep() {
 
 // Jump directly to any step already reached (clickable progress bar).
 function goToStep(i) {
+    if (window.builderLoading) return;
     var steps = getSteps();
     if (i < 0 || i >= steps.length) return;
     var maxReached = Math.max(State.maxStepReached || 0, State.currentStep);

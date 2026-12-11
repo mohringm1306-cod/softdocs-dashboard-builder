@@ -539,7 +539,7 @@ function renderClaimsConfigStep() {
     return `
         <div class="step-description">
             <p><i class="bi bi-info-circle" style="color:var(--primary);margin-right:8px;"></i>
-            Configure the quick-filter chips and age badge thresholds for your claims dashboard.</p>
+            Choose quick filters and age thresholds. Forms use submission dates. For documents, select a date field in Columns. Missing dates display as Unknown.</p>
         </div>
 
         <div class="form-group">
@@ -582,17 +582,12 @@ function removeFilterChip(idx) { State.styleConfig.filterChips.splice(idx, 1); r
 
 // --- Workflow Actions Config (Style 6) ---
 function renderActionsConfigStep() {
-    const swimlanes = State.swimlanes.length > 0 ? State.swimlanes : [{ name: 'Pending' }, { name: 'In Progress' }, { name: 'Complete' }];
+    if (!State.swimlanes.length) renderSwimlanesStep();
+    const swimlanes = State.swimlanes;
     const actions = State.styleConfig.workflowActions;
     const actionPresets = [
-        { label: 'Check AD', icon: 'bi-person-check', btnStyle: 'info' },
         { label: 'Approve', icon: 'bi-check-circle', btnStyle: 'success' },
-        { label: 'Deny', icon: 'bi-x-circle', btnStyle: 'danger' },
-        { label: 'Execute', icon: 'bi-play-fill', btnStyle: 'primary' },
-        { label: 'Generate PDF', icon: 'bi-file-pdf', btnStyle: 'success' },
-        { label: 'Send Email', icon: 'bi-envelope', btnStyle: 'info' },
-        { label: 'Escalate', icon: 'bi-arrow-up-circle', btnStyle: 'warning' },
-        { label: 'Mark Complete', icon: 'bi-check2-all', btnStyle: 'success' }
+        { label: 'Deny', icon: 'bi-x-circle', btnStyle: 'danger' }
     ];
 
     return `
@@ -736,6 +731,7 @@ function updateCommitteeMember(idx, prop, value) {
 }
 
 function addCommitteeMember() {
+    if (State.styleConfig.committeeMembers.length>=26) { showToast('The voting schema supports slots A through Z.', 'warning'); return; }
     const colors = ['#e8f5e9', '#e3f2fd', '#fff3e0', '#fce4ec', '#f3e5f5', '#e0f7fa', '#fff9c4', '#f1f8e9'];
     const nextColor = colors[State.styleConfig.committeeMembers.length % colors.length];
     State.styleConfig.committeeMembers.push({ name: `Member ${String.fromCharCode(65 + State.styleConfig.committeeMembers.length)}`, color: nextColor });
@@ -798,11 +794,11 @@ function renderBulkConfigStep() {
         <div class="alert" style="background:#e8f4fd;border:1px solid #bee5eb;border-radius:8px;padding:12px 16px;margin-bottom:16px;">
             <p style="margin:0;"><i class="bi bi-cloud-check" style="color:#0d6efd;margin-right:8px;"></i>
             <strong>Cloud-Only:</strong> Bulk Approve and Deny use the Central Flow API directly. No SQL Server needed.
-            The Reassign feature below is optional and requires Hybrid Server if configured.</p>
+            Optional Hybrid logging records a reassignment request. A separate process must move the task.</p>
         </div>
         <div class="step-description">
             <p><i class="bi bi-info-circle" style="color:var(--primary);margin-right:8px;"></i>
-            Configure the reassignment targets for the bulk reassign dropdown menu.</p>
+            Choose destinations for the request log. Remove all destinations to turn logging off.</p>
         </div>
 
         <div class="form-group">
@@ -863,9 +859,22 @@ function renderAreaStep() {
     `;
 }
 
+function resetSourceDependencies(kind) {
+    if (kind === 'forms') State.selectedWorkflowSteps = [];
+    State.swimlanes = [];
+    State.styleConfig.workflowActions = {};
+    State.styleConfig.detailFields = [];
+    ['nameField','ratingField','commentField','departmentField','cardTitleField','cardStatusField','cardLeadField','cardBudgetField']
+        .forEach(function(k){ State.styleConfig[k] = null; });
+    State.securityConfig.swimlaneGroups = [];
+    showToast('Source changed. Review fields, swimlanes, actions and access groups again.', 'warning');
+}
+
 function selectArea(areaId, keepSelections) {
-    State.selectedArea = SimulatedData.areas.find(a => a.id === areaId);
-    if (!keepSelections) {
+    const changed = !State.selectedArea || String(State.selectedArea.id) !== String(areaId);
+    State.selectedArea = SimulatedData.areas.find(a => String(a.id) === String(areaId));
+    if (changed && !keepSelections && (State.selectedFields.length || State.swimlanes.length)) resetSourceDependencies('content');
+    if (changed && !keepSelections) {
         State.selectedDocTypes = []; // Reset doc types when area changes
         State.selectedFields = [];
         State.maxStepReached = State.currentStep; // later steps depend on the folder; re-walk to re-validate
@@ -1025,8 +1034,10 @@ function reapplyPickerFilters() {
 }
 
 function selectTemplate(id, keepSelections) {
-    State.selectedTemplate = SimulatedData.formTemplates.find(t => t.id === id);
-    if (!keepSelections) {
+    const changed = !State.selectedTemplate || String(State.selectedTemplate.id) !== String(id);
+    State.selectedTemplate = SimulatedData.formTemplates.find(t => String(t.id) === String(id));
+    if (changed && !keepSelections && (State.selectedInputIds.length || State.selectedWorkflowSteps.length || State.swimlanes.length)) resetSourceDependencies('forms');
+    if (changed && !keepSelections) {
         State.selectedInputIds = [];
         State.maxStepReached = State.currentStep; // later steps depend on the form; re-walk to re-validate
     }
@@ -1336,6 +1347,10 @@ function renderSwimlanesStep() {
             { id: 3, name: 'Error', filters: isFormsMode
                 ? [{ fieldId: 'form_status', fieldName: 'Form Status', sqlAlias: 'FormStatus', values: ['Error'] }] : [] }
         ];
+        if (isFormsMode) State.swimlanes.push({id:4, name:'Unresolved', filters:[
+            {fieldId:'form_status',fieldName:'Form Status',sqlAlias:'FormStatus',values:['Unresolved']}]});
+        if (State.mode === 'combined') State.swimlanes.unshift({id:5, name:'Documents', filters:[
+            {fieldId:'record_type',fieldName:'Record Type',sqlAlias:'RecordType',values:['Document']}]});
         saveDraft();
     }
 
@@ -1579,7 +1594,7 @@ function getFilterableFields() {
             id: 'form_status',
             name: 'Form Status',
             sqlAlias: 'FormStatus',
-            values: ['In Progress', 'Completed', 'Error']
+            values: ['In Progress', 'Completed', 'Error', 'Unresolved']
         });
         // Add workflow steps as filterable
         const steps = getWorkflowSteps();
@@ -1612,7 +1627,7 @@ function getFilterableFields() {
         return result;
     } else if (State.mode === 'combined') {
         // Combined mode: merge document fields, form fields, and workflow steps
-        const filterableFields = [];
+        const filterableFields = [{id:'record_type',name:'Record Type',sqlAlias:'RecordType',values:['Document','Form']}];
 
         // DocumentType is always in the content SQL and always filterable
         // State.selectedDocTypes is an array of IDs; look up names from SimulatedData
@@ -1637,7 +1652,7 @@ function getFilterableFields() {
             id: 'form_status',
             name: 'Form Status',
             sqlAlias: 'FormStatus',
-            values: ['In Progress', 'Completed', 'Error']
+            values: ['In Progress', 'Completed', 'Error', 'Unresolved']
         });
 
         // Add workflow steps if selected
@@ -1846,7 +1861,12 @@ function addSwimlane() {
 
 function updateSwimlaneName(idx, value) {
     if (!State.swimlanes[idx]) return;
+    value = value.trim();
+    if (!value || State.swimlanes.some(function(sl,i){return idx!==i && sl.name===value;})) {
+        showToast('Choose a unique, nonempty swimlane name.','warning'); renderStep(); return;
+    }
     var oldName = State.swimlanes[idx].name;
+    if (oldName === value) return;
     State.swimlanes[idx].name = value;
     // Only cascade if no other swimlane shares the old name (prevents cross-contamination)
     var otherHasOldName = State.swimlanes.some(function(sl, i) {
@@ -2112,7 +2132,10 @@ function computePreflight() {
     if (st === 'committee-voting' && (sc.committeeMembers || []).length === 0) issues.push({ level: 'warn', msg: 'Committee style: no members defined, so there are no vote columns.' });
     if (st === 'workflow-actions') {
         var wa = sc.workflowActions || {};
-        var anyAction = Object.keys(wa).some(function (k) { return (wa[k] || []).length > 0; });
+        var anyAction = lanes.some(function(lane){return (wa[lane.name] || []).some(function(a){return a.label==='Approve' || a.label==='Deny';});});
+        if (Object.keys(wa).some(function(k){return !lanes.some(function(l){return l.name===k;}) ||
+            wa[k].some(function(a){return a.label!=='Approve' && a.label!=='Deny';});}))
+            issues.push({level:'warn',msg:'Previous actions without a matching lane or a supported decision will be omitted. Review Actions.'});
         if (!anyAction) issues.push({ level: 'warn', msg: 'Workflow Actions style: no action buttons configured for any swimlane.' });
     }
     if (!(State.sourceName || '').trim()) issues.push({ level: 'warn', msg: 'No source name set. Etrieve needs a source name to connect the data.' });
@@ -2140,171 +2163,7 @@ function renderPreflightPanel() {
     return '<div style="background:' + bg + ';border:1px solid ' + bd + ';border-radius:12px;padding:16px 20px;margin:20px 0;">' + head + rowsHtml +
         '<div style="font-size:0.8rem;color:var(--wz-muted);margin-top:8px;">These are advisory. You can still download, or go back to adjust.</div></div>';
 }
-function renderGenerateStep() {
-    const sql = State.customSQL || generateSQL();
-
-    // Summary of what was built
-    const summary = [];
-    summary.push(`<strong>Dashboard Name:</strong> ${escapeHtml(State.dashboardTitle || 'Untitled Dashboard')}`);
-    if (State.centralUrl) summary.push(`<strong>Central URL:</strong> <code>${escapeHtml(State.centralUrl)}</code>`);
-    if (State.contentUrl) summary.push(`<strong>Content URL:</strong> <code>${escapeHtml(State.contentUrl)}</code>`);
-    if (State.advancedMode) {
-        summary.push(`<strong>Source Name:</strong> <code>${escapeHtml(State.sourceName)}</code>`);
-    }
-    if (State.mode === 'content' && State.selectedArea) {
-        summary.push(`<strong>Folder:</strong> ${escapeHtml(State.selectedArea.name)}`);
-        summary.push(`<strong>Document Types:</strong> ${State.selectedDocTypes.length} selected`);
-        summary.push(`<strong>Columns:</strong> ${State.selectedFields.length} fields`);
-    } else if (State.mode === 'forms' && State.selectedTemplate) {
-        summary.push(`<strong>Form:</strong> ${escapeHtml(State.selectedTemplate.name)}`);
-        summary.push(`<strong>Fields:</strong> ${State.selectedInputIds.length} selected`);
-        summary.push(`<strong>Workflow Steps:</strong> ${State.selectedWorkflowSteps.length} tracked`);
-    } else if (State.mode === 'combined') {
-        if (State.selectedArea) {
-            summary.push(`<strong>Document Folder:</strong> ${escapeHtml(State.selectedArea.name)}`);
-            summary.push(`<strong>Document Types:</strong> ${State.selectedDocTypes.length} selected`);
-            summary.push(`<strong>Document Fields:</strong> ${State.selectedFields.length} fields`);
-        }
-        if (State.selectedTemplate) {
-            summary.push(`<strong>Form:</strong> ${escapeHtml(State.selectedTemplate.name)}`);
-            summary.push(`<strong>Form Fields:</strong> ${State.selectedInputIds.length} selected`);
-        }
-        if (State.selectedWorkflowSteps.length > 0) {
-            summary.push(`<strong>Workflow Steps:</strong> ${State.selectedWorkflowSteps.length} tracked`);
-        }
-    }
-    summary.push(`<strong>Swimlanes:</strong> ${State.swimlanes.map(s => escapeHtml(s.name)).join(', ')}`);
-
-    // Security summary
-    if (State.securityConfig.enabled) {
-        summary.push(`<strong>Access Control:</strong> <span style="color:#059669;">Enabled (security-first)</span>`);
-        if (State.securityConfig.powerGroupName) {
-            summary.push(`<strong>Power Group:</strong> ${escapeHtml(State.securityConfig.powerGroupName)}`);
-        }
-        var securedLanes = (State.securityConfig.swimlaneGroups || []).filter(function(g) { return g.groupId; }).length;
-        if (securedLanes > 0) {
-            summary.push(`<strong>Secured Swimlanes:</strong> ${securedLanes} of ${State.swimlanes.length}`);
-        }
-    } else {
-        summary.push(`<strong>Access Control:</strong> <span style="color:var(--wz-muted);">Disabled (all users see all data)</span>`);
-    }
-
-    if (State.advancedMode) {
-        // Advanced mode - editable SQL
-        return `
-            <div class="step-description" style="background:rgba(40,167,69,0.1);border-color:var(--success);">
-                <p><i class="bi bi-check-circle-fill" style="color:var(--success);margin-right:8px;"></i>
-                Your dashboard is ready! Review and customize the SQL below.</p>
-            </div>
-
-            <div style="background:var(--wz-surface-2);border-radius:12px;padding:20px;margin:20px 0;">
-                <h4 style="margin-bottom:15px;color:var(--primary);"><i class="bi bi-clipboard-check"></i> Summary</h4>
-                <div style="line-height:2;">
-                    ${summary.map(s => `<div>${s}</div>`).join('')}
-                </div>
-            </div>
-
-        ${renderPreflightPanel()}
-
-            <div class="advanced-section active">
-                <h5><i class="bi bi-code-slash"></i> SQL Query Editor</h5>
-                <div class="editor-toolbar">
-                    <button onclick="resetSQL()" title="Reset to generated SQL">
-                        <i class="bi bi-arrow-counterclockwise"></i> Reset
-                    </button>
-                    <button onclick="copySQL(event)" title="Copy to clipboard">
-                        <i class="bi bi-clipboard"></i> Copy
-                    </button>
-                    <button onclick="formatSQL()" title="Format SQL">
-                        <i class="bi bi-text-indent-left"></i> Format
-                    </button>
-                    ${State.customSQL ? `
-                        <span style="margin-left:auto;color:var(--accent);font-size:0.8rem;">
-                            <i class="bi bi-pencil"></i> Modified
-                        </span>
-                    ` : ''}
-                </div>
-                <textarea class="sql-editor" id="sqlEditor"
-                          oninput="State.customSQL = this.value; saveDraft()"
-                          spellcheck="false">${escapeHtml(sql)}</textarea>
-                <small style="color:var(--wz-muted);display:block;margin-top:10px;">
-                    <i class="bi bi-info-circle"></i> Edit the SQL directly. Changes will be included in your download.
-                </small>
-            </div>
-
-            <div class="info-box" style="background:rgba(23,162,184,0.08);margin-top:20px;">
-                <h4><i class="bi bi-arrow-right-circle"></i> What happens next?</h4>
-                <ol style="line-height:2;margin:10px 0 0 0;padding-left:20px;">
-                    <li>Click <strong>Get Dashboard Files</strong> below</li>
-                    <li>Save each file to your computer (copy and paste into Notepad, or use Save File)</li>
-                    ${State.mode === 'combined' ?
-                    `<li>Create <strong>two</strong> Sources in Etrieve Central:<br>
-                        &bull; Content source: <code>${escapeHtml((State.sourceName || 'Dashboard') + '_Content')}</code><br>
-                        &bull; Forms source: <code>${escapeHtml((State.sourceName || 'Dashboard') + '_Forms')}</code></li>
-                    <li>Paste the content SQL into the Content source and the forms SQL into the Forms source</li>` :
-                    `<li>Create a Source in Etrieve Central named: <code>${escapeHtml(State.sourceName || 'your dashboard name')}</code></li>
-                    <li>Paste the SQL query into the Source, then upload the remaining files</li>`}
-                </ol>
-            </div>
-
-            <div class="advanced-toggle" style="margin-top:20px;" title="Toggle the SQL editor and technical details">
-                <label>
-                    <input type="checkbox" ${State.advancedMode ? 'checked' : ''} onchange="toggleAdvancedMode(this.checked)">
-                    <span>Advanced Mode</span>
-                </label>
-                <span class="badge-advanced">Power User</span>
-            </div>
-        `;
-    }
-
-    // Simple mode - read-only SQL in collapsible
-    return `
-        <div class="step-description" style="background:rgba(40,167,69,0.1);border-color:var(--success);">
-            <p><i class="bi bi-check-circle-fill" style="color:var(--success);margin-right:8px;"></i>
-            Your dashboard is ready! Review the summary below and download your files.</p>
-        </div>
-
-        <div style="background:var(--wz-surface-2);border-radius:12px;padding:20px;margin:20px 0;">
-            <h4 style="margin-bottom:15px;color:var(--primary);"><i class="bi bi-clipboard-check"></i> Summary</h4>
-            <div style="line-height:2;">
-                ${summary.map(s => `<div>${s}</div>`).join('')}
-            </div>
-        </div>
-
-        ${renderPreflightPanel()}
-
-        <details style="margin:20px 0;">
-            <summary style="cursor:pointer;font-weight:600;padding:10px 0;color:var(--primary);">
-                <i class="bi bi-code-slash"></i> View Generated SQL (Technical)
-            </summary>
-            <div class="sql-preview" style="margin-top:15px;">
-                <pre>${highlightSQL(sql)}</pre>
-            </div>
-        </details>
-
-        <div class="info-box" style="background:rgba(23,162,184,0.08);">
-            <h4><i class="bi bi-arrow-right-circle"></i> What happens next?</h4>
-            <ol style="line-height:2;margin:10px 0 0 0;padding-left:20px;">
-                <li>Click <strong>Get Dashboard Files</strong> below</li>
-                <li>Save each file to your computer (copy and paste into Notepad, or use Save File)</li>
-                <li>Email the saved files to your Etrieve administrator</li>
-                ${State.mode === 'combined' ?
-                `<li>They'll create <strong>two</strong> sources: <code>${escapeHtml((State.sourceName || 'Dashboard') + '_Content')}</code> and <code>${escapeHtml((State.sourceName || 'Dashboard') + '_Forms')}</code></li>` :
-                `<li>They'll create a source named <code>${escapeHtml(State.sourceName || 'your dashboard name')}</code> and set it up</li>`}
-            </ol>
-        </div>
-
-        <div class="advanced-toggle" style="margin-top:20px;" title="Toggle the SQL editor and technical details">
-            <label>
-                <input type="checkbox" ${State.advancedMode ? 'checked' : ''} onchange="toggleAdvancedMode(this.checked)">
-                <span>Advanced Mode</span>
-            </label>
-            <span class="badge-advanced">Power User</span>
-        </div>
-    `;
-}
-
-
+// The single Finish renderer lives in wizard-generators.js.
 function showDownloadModal(files) {
     // Show a modal with file contents that users can copy-paste and save
     var modal = document.createElement('div');

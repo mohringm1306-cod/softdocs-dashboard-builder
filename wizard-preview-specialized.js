@@ -100,7 +100,7 @@ function previewCommitteeVoting(columns, swimlanes) {
         { votes: ['approved', 'approved', 'pending', '', ''], result: '2/3 approved' },
         { votes: ['approved', 'denied', 'approved', '', ''], result: '2/3 approved' },
         { votes: ['pending', 'pending', 'pending', '', ''], result: 'No votes yet' },
-        { votes: ['denied', 'approved', 'more-info', '', ''], result: 'Split decision' }
+        { votes: ['denied', 'approved', 'abstain', '', ''], result: 'Split decision' }
     ];
 
     // Member headers
@@ -121,7 +121,7 @@ function previewCommitteeVoting(columns, swimlanes) {
             var vote = pattern.votes[mIdx] || '';
             var icon = vote === 'approved' ? '<i class="bi bi-check-circle-fill" style="color:#28a745;"></i>'
                      : vote === 'denied' ? '<i class="bi bi-x-circle-fill" style="color:#dc3545;"></i>'
-                     : vote === 'more-info' ? '<i class="bi bi-question-circle-fill" style="color:#ffc107;"></i>'
+                     : vote === 'abstain' ? '<i class="bi bi-dash-circle-fill" style="color:#ffc107;"></i>'
                      : vote === 'pending' ? '<i class="bi bi-clock" style="color:#aaa;"></i>'
                      : '<span style="color:#ddd;">-</span>';
             return '<td style="background:' + escapeHtml(m.color) + ';text-align:center;">' + icon + '</td>';
@@ -134,7 +134,7 @@ function previewCommitteeVoting(columns, swimlanes) {
             '<td style="white-space:nowrap;">' +
                 '<span style="padding:1px 4px;background:#28a74520;color:#28a745;border-radius:3px;font-size:0.5rem;cursor:pointer;"><i class="bi bi-check-circle"></i></span> ' +
                 '<span style="padding:1px 4px;background:#dc354520;color:#dc3545;border-radius:3px;font-size:0.5rem;cursor:pointer;"><i class="bi bi-x-circle"></i></span> ' +
-                '<span style="padding:1px 4px;background:#ffc10720;color:#D97706;border-radius:3px;font-size:0.5rem;cursor:pointer;"><i class="bi bi-question-circle"></i></span>' +
+                '<span style="padding:1px 4px;background:#ffc10720;color:#D97706;border-radius:3px;font-size:0.5rem;cursor:pointer;"><i class="bi bi-dash-circle"></i> Abstain</span>' +
             '</td></tr>';
     }).join('');
 
