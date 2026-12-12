@@ -208,7 +208,7 @@ function generateSQL() {
 function generateContentSQL() {
     var area = State.selectedArea;
     var docTypes = SimulatedData.documentTypes[(area && area.id)] || [];
-    var selectedDocs = docTypes.filter(function(d) { return State.selectedDocTypes.includes(d.id); });
+    var selectedDocs = docTypes.filter(function(d) { return hasSelection(State.selectedDocTypes, d.id); });
     var fields = SimulatedData.keyFields[(area && area.id)] || [];
     var selectedFields = fields.filter(function(f) { return projectedField(f.id, State.selectedFields); });
 
@@ -508,7 +508,7 @@ function generateColumnDefinitions() {
     if (State.mode === 'content') {
         columns.push("        { field: 'DocumentType', label: 'Document Type', type: 'text' }");
         var fields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
-        fields.filter(function(f) { return State.selectedFields.includes(f.id); }).forEach(function(f) {
+        fields.filter(function(f) { return hasSelection(State.selectedFields, f.id); }).forEach(function(f) {
             columns.push("        { field: '" + escapeJS(f.alias) + "', label: '" + escapeJS(f.name) + "', type: '" + escapeJS(f.type) + "' }");
         });
         if (State.notesConfig && State.notesConfig.enabled) {
@@ -518,7 +518,7 @@ function generateColumnDefinitions() {
         columns.push("        { field: 'SubmittedDate', label: 'Submitted', type: 'date' }");
         columns.push("        { field: 'FormStatus', label: 'Status', type: 'text' }");
         var inputs = SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [];
-        inputs.filter(function(i) { return State.selectedInputIds.includes(i.id); }).forEach(function(i) {
+        inputs.filter(function(i) { return hasSelection(State.selectedInputIds, i.id); }).forEach(function(i) {
             columns.push("        { field: '" + escapeJS(i.label) + "', label: '" + escapeJS(i.label) + "', type: 'text' }");
         });
         if (State.selectedInputIds.includes('__currentStepName__')) {
@@ -535,11 +535,11 @@ function generateColumnDefinitions() {
         columns.push("        { field: 'SubmittedDate', label: 'Submitted', type: 'date' }", "        { field: 'FormStatus', label: 'Status', type: 'text' }");
         columns.push("        { field: 'DocumentType', label: 'Document Type', type: 'text' }");
         var docFields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
-        docFields.filter(function(f) { return State.selectedFields.includes(f.id); }).forEach(function(f) {
+        docFields.filter(function(f) { return hasSelection(State.selectedFields, f.id); }).forEach(function(f) {
             columns.push("        { field: '" + escapeJS(f.alias) + "', label: '" + escapeJS(f.name) + "', type: '" + escapeJS(f.type) + "' }");
         });
         var inputs2 = SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [];
-        inputs2.filter(function(i) { return State.selectedInputIds.includes(i.id) && i.id !== '__currentStepName__'; }).forEach(function(i) {
+        inputs2.filter(function(i) { return hasSelection(State.selectedInputIds, i.id) && i.id !== '__currentStepName__'; }).forEach(function(i) {
             columns.push("        { field: '" + escapeJS(i.label) + "', label: '" + escapeJS(i.label) + "', type: 'text' }");
         });
         if (State.selectedInputIds.includes('__currentStepName__')) {
@@ -560,7 +560,7 @@ function generateSplitColumnDefinitions() {
     var formsCols = [];
     contentCols.push("        { field: 'DocumentType', label: 'Document Type', type: 'text' }");
     var docFields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
-    docFields.filter(function(f) { return State.selectedFields.includes(f.id); }).forEach(function(f) {
+    docFields.filter(function(f) { return hasSelection(State.selectedFields, f.id); }).forEach(function(f) {
         contentCols.push("        { field: '" + escapeJS(f.alias) + "', label: '" + escapeJS(f.name) + "', type: '" + escapeJS(f.type) + "' }");
     });
     if (State.notesConfig && State.notesConfig.enabled) {
@@ -569,7 +569,7 @@ function generateSplitColumnDefinitions() {
     formsCols.push("        { field: 'SubmittedDate', label: 'Submitted', type: 'date' }");
     formsCols.push("        { field: 'FormStatus', label: 'Status', type: 'text' }");
     var inputs = SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [];
-    inputs.filter(function(i) { return State.selectedInputIds.includes(i.id) && i.id !== '__currentStepName__'; }).forEach(function(i) {
+    inputs.filter(function(i) { return hasSelection(State.selectedInputIds, i.id) && i.id !== '__currentStepName__'; }).forEach(function(i) {
         formsCols.push("        { field: '" + escapeJS(i.label) + "', label: '" + escapeJS(i.label) + "', type: 'text' }");
     });
     if (State.selectedInputIds.includes('__currentStepName__')) {

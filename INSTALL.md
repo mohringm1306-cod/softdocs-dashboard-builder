@@ -1,8 +1,17 @@
-# Quick Install Checklist
+# Dashboard Builder v5 installation checklist
 
 Full instructions with screenshots are in the [README](README.md). This is the short version.
 
 **Already have a dashboard?** [Check the published version](README.md#check-a-published-dashboard) and [follow the migration steps](README.md#upgrading-an-existing-dashboard). Installing the builder leaves existing dashboards unchanged.
+
+[Download the v5.0.0 wizard ZIP](https://github.com/mohringm1306-cod/softdocs-dashboard-builder/releases/download/v5.0.0/Dashboard-Builder-v5.0.0.zip). Extract the archive before uploading. It contains the 12 wizard files listed below. For a first installation, also open the [six source scripts](Sources/) and start with the prerequisites.
+
+## Upgrading from v4.8.0
+
+1. Back up the wizard files and source definitions. Export any saved builds you want to keep.
+2. Replace the 12 files on the existing wizard form together. Keep the six working source connections and their existing permissions. No source changes are required for this wizard upgrade.
+3. Publish and refresh the wizard. Complete [the builder checks](#4-check-the-builder) and [test a saved build](README.md#try-v5-with-a-saved-build). If the checks fail, restore the previous files together and verify the original version badge.
+4. Review generated dashboards individually before replacing their files or queries. Preserve custom SQL, especially queries that combine several form versions.
 
 ## Prerequisites
 
@@ -51,7 +60,7 @@ Open the form's settings, go to the **Connect** tab, and check **Get** for all 6
 
 ### 4. Check the builder
 
-- [ ] Open the builder and confirm v4.8.0 in the footer.
+- [ ] Open the builder and confirm v5.0.0 in the header next to Setup Guide.
 - [ ] Confirm that the folder and template pickers return the expected choices.
 - [ ] Choose a mode and style, finish the wizard, download the dashboard and export the build JSON.
 

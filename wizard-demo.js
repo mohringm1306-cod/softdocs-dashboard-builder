@@ -6,10 +6,11 @@
 // ============================================================================
 // VERSION TRACKING (single source of truth)
 // ============================================================================
-var WIZARD_VERSION = '4.8.0';
+var WIZARD_VERSION = '5.0.0';
 var WIZARD_BUILD_DATE = '2026-12-11';
 
 // Changelog (newest first)
+// 5.0.0 (2026-12-11) - Safer task selection, saved builds, field mapping, counts, dates and dark-mode cards.
 // 4.8.0 (2026-12-11) - Workflow, lifecycle, combined data and export corrections. See README for migrations.
 // 4.7.0 (2026-08-18) - Generated dashboards no longer offer a View link that cannot work. Central resolves an in-flight item through /flow/api/user-dashboard/packages?taskId=, which is scoped to the signed-in user: it answers null for anyone but the assignee, and null leaves the tab spinning with no error. View is now built in ONE place for every style (_viewLink), renders disabled with the reason when the row sits in another person's queue, and probes that endpoint on click so a null answer closes the blank tab and says why. Group queues and dashboards built without the Assignee column keep the old behavior. Also: a Diagnostics strip in the page collects the failures that used to reach only console.error (data-source errors, filter fields that match no column, blocked View links) with a Copy for support button, so the dashboard owner can paste facts into a ticket without opening developer tools.
 // 4.5   (2026-07-23) - Generated README + query SQL now emit as .html (rendered setup guide + copy-friendly SQL code boxes) so they upload to the Etrieve form and stay saved in the cloud (.md/.sql are rejected by form upload). Download popup scales to any screen (dvh cap, pinned buttons, single-row scrollable file tabs) and adds a "Save all files" button. Search/filter box on every long picker (forms, folder, document types, fields), remembered across multi-select re-renders. Mode naming unified across welcome cards, header badge, and progress title (Document Lookup / Form Tracker / Combined View); combined form step retitled "Choose a Form"; Access Control jargon removed.
@@ -243,6 +244,7 @@ function getThemeCookie() {
 
 var State = {
     mode: null,
+    includePopOut: true,
     currentStep: 0,
     maxStepReached: 0,
     advancedMode: false,
@@ -332,6 +334,8 @@ var State = {
 // STYLE DEFINITIONS
 // ============================================================================
 
+// A draft can predate individual settings. Never inherit them from the build being closed.
+var initialBuildState = JSON.stringify(State);
 var DashboardStyles = [
     {
         id: 'simple-status',
@@ -677,6 +681,8 @@ function loadDraft() {
 }
 
 function clearDraft() {
+    clearTimeout(saveTimeout);
+    saveTimeout = null;
     try {
         localStorage.removeItem(DRAFT_KEY);
     } catch (e) {
@@ -684,19 +690,61 @@ function clearDraft() {
     }
 }
 
+// Restored IDs can be strings even if the current data source returned numbers.
+function selectionIndex(list, id) {
+    return (list || []).findIndex(function (value) { return String(value) === String(id); });
+}
+function hasSelection(list, id) { return selectionIndex(list, id) >= 0; }
+
+function checkedBuild(value) {
+    if (!value || !['forms', 'combined', 'content'].includes(value.mode)) return false;
+    function record(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+    if (value.selectedStyle && !DashboardStyles.some(function (style) {
+        return style.id === value.selectedStyle && style.modes.includes(value.mode);
+    })) return false;
+    if (['dashboardTitle','sourceName','centralUrl','contentUrl','baseUrl'].some(function (k) {
+        return value[k] != null && typeof value[k] !== 'string';
+    })) return false;
+    if (['styleConfig','notesConfig','hybridConfig','securityConfig','colors','selectedTemplate','selectedArea','sqlEdits'].some(function (k) {
+        return value[k] != null && !record(value[k]);
+    })) return false;
+    if (['selectedDocTypes','selectedFields','selectedInputIds','selectedWorkflowSteps','swimlanes'].some(function (k) {
+        return value[k] != null && !Array.isArray(value[k]);
+    })) return false;
+    var style = value.styleConfig || {};
+    if (['alphaRanges','detailFields','filterChips','reassignTargets','committeeMembers'].some(function (k) {
+        return style[k] != null && !Array.isArray(style[k]);
+    })) return false;
+    if (value.securityConfig && value.securityConfig.swimlaneGroups != null &&
+        !Array.isArray(value.securityConfig.swimlaneGroups)) return false;
+    return (value.swimlanes || []).every(function (lane) {
+        return record(lane) && (lane.filters == null || (Array.isArray(lane.filters) && lane.filters.every(function (item) {
+            return record(item) && (item.values == null || Array.isArray(item.values));
+        })));
+    });
+}
+
 function restoreDraft(draft) {
+    if (!checkedBuild(draft)) throw Error('Invalid build settings.');
+    draft = JSON.parse(JSON.stringify(draft));
+    clearTimeout(saveTimeout);
+    saveTimeout = null;
     if (window.cancelBuilderLoads) window.cancelBuilderLoads();
+    Object.assign(State, JSON.parse(initialBuildState));
     // Restore all state properties
     State.mode = draft.mode;
-    State.currentStep = draft.currentStep || 0;
-    State.maxStepReached = Math.max(draft.maxStepReached || 0, State.currentStep);
     State.advancedMode = draft.advancedMode || false;
+    State.includePopOut = draft.includePopOut !== false;
     State.colors = draft.colors || { primary: '#006341', primaryDark: '#004d35', accent: '#f4b41a' };
     State.dashboardTitle = draft.dashboardTitle || '';
     State.sourceName = draft.sourceName || '';
     State.centralUrl = draft.centralUrl || draft.baseUrl || '';
     State.contentUrl = draft.contentUrl || '';
     State.selectedStyle = draft.selectedStyle || null;
+    var lastStep = getSteps().length - 1;
+    function validStep(n) { return Number.isInteger(n) ? Math.max(0, Math.min(lastStep, n)) : 0; }
+    State.currentStep = validStep(draft.currentStep);
+    State.maxStepReached = Math.max(State.currentStep, validStep(draft.maxStepReached));
     State.selectedArea = draft.selectedArea;
     State.selectedDocTypes = draft.selectedDocTypes || [];
     State.selectedFields = draft.selectedFields || [];
@@ -710,7 +758,7 @@ function restoreDraft(draft) {
         Object.assign(State.styleConfig, draft.styleConfig);
     }
     if (draft.notesConfig) {
-        State.notesConfig = draft.notesConfig;
+        Object.assign(State.notesConfig, draft.notesConfig);
     }
     if (draft.hybridConfig) {
         Object.assign(State.hybridConfig, draft.hybridConfig);
@@ -785,7 +833,7 @@ function formatDraftTime(isoString) {
 // Check for draft on page load
 function checkForDraft() {
     const draft = loadDraft();
-    if (draft && draft.mode) {
+    if (checkedBuild(draft)) {
         showDraftModal(draft);
     }
 }
@@ -942,41 +990,7 @@ function resetWizard() {
     }
 
     if (window.cancelBuilderLoads) window.cancelBuilderLoads();
-    // Reset all state
-    State.mode = null;
-    State.currentStep = 0;
-    State.maxStepReached = 0;
-    State.advancedMode = false;
-    State.colors = { primary: '#006341', primaryDark: '#004d35', accent: '#f4b41a' };
-    State.dashboardTitle = '';
-    State.sourceName = '';
-    State.centralUrl = '';
-    State.contentUrl = '';
-    State.selectedStyle = null;
-    State.selectedArea = null;
-    State.selectedDocTypes = [];
-    State.selectedFields = [];
-    State.selectedTemplate = null;
-    State.selectedInputIds = [];
-    State.selectedWorkflowSteps = [];
-    State.swimlanes = [];
-    State.customSQL = null;
-    State.sqlEdits = {};
-    State.styleConfig = {
-        detailFields: [], nameField: null, alphaRanges: [['A','H'],['I','P'],['Q','Z']],
-        filterChips: ['All','High Priority','30+ Days','60+ Days'],
-        ageBadgeWarning: 30, ageBadgeCritical: 60, workflowActions: {},
-        ratingField: null, commentField: null, departmentField: null,
-        committeeMembers: [{name:'Member A',color:'#e8f5e9'},{name:'Member B',color:'#e3f2fd'},{name:'Member C',color:'#fff3e0'}],
-        cardTitleField: null, cardStatusField: null, cardLeadField: null, cardBudgetField: null,
-        reassignTargets: ['Get Quotes','Vendor Review','Budget Approval','Supervisor Approval','Procurement'],
-        assigneeColumnName: 'ActorId'
-    };
-    State.notesConfig = { enabled: false, columnLabel: 'Notes' };
-    State.hybridConfig = { databaseName: '' };
-    State.securityConfig = {
-        enabled: false, powerGroupId: '', powerGroupName: '', swimlaneGroups: []
-    };
+    Object.assign(State, JSON.parse(initialBuildState));
 
     // Clear saved draft
     clearDraft();
@@ -1331,16 +1345,52 @@ function showToast(msg, type) {
 // ============================================================================
 var LIBRARY_KEY = 'dashboardBuilderLibrary';
 
-function loadLibrary() {
-    try { return JSON.parse(localStorage.getItem(LIBRARY_KEY) || '[]'); }
-    catch (e) { return []; }
+// Keep unreadable bytes intact, including during automatic saves on download.
+function readLibrary() {
+    try {
+        var raw = localStorage.getItem(LIBRARY_KEY);
+        var entries = raw === null ? [] : JSON.parse(raw);
+        if (!Array.isArray(entries) || !entries.every(function (d) {
+            return d && typeof d.id === 'string' && typeof d.name === 'string' && d.state &&
+                (d.state.selectedDocTypes == null || Array.isArray(d.state.selectedDocTypes));
+        })) return null;
+        return entries;
+    } catch (e) { return null; }
 }
+function loadLibrary() { return readLibrary() || []; }
 function saveLibrary(list) {
+    if (readLibrary() === null) {
+        showToast('My Dashboards could not be read. Existing data was left intact. Export your build file.', 'warning');
+        return false;
+    }
     try { localStorage.setItem(LIBRARY_KEY, JSON.stringify(list)); return true; }
-    catch (e) { showToast('Could not save: browser storage is full.', 'warning'); return false; }
+    catch (e) { showToast('Could not save to browser storage. Export your build file.', 'warning'); return false; }
 }
 
-// Snapshot the current build into the library (keyed by name; updates in place if it exists).
+// A title can be reused for different sources. Derive identity from the saved
+// state so existing library entries do not need to be migrated.
+function libraryScope(s) {
+    var forms = s.mode !== 'content', docs = s.mode !== 'forms';
+    var t = forms && s.selectedTemplate, a = docs && s.selectedArea;
+    function url(value) { return String(value || '').trim().replace(/\/+$/, ''); }
+    return JSON.stringify([
+        String(s.sourceName || '').trim(), forms ? url(s.centralUrl || s.baseUrl) : '',
+        docs ? url(s.contentUrl) : '', t && String(t.templateId), t && String(t.id),
+        a && String(a.id), docs ? (s.selectedDocTypes || []).map(String).sort() : []
+    ]);
+}
+function librarySourceLabel(s) {
+    var t = s.selectedTemplate, a = s.selectedArea;
+    return [s.sourceName, t && ('Form ' + t.id), a && ('Area ' + a.id),
+        (s.selectedDocTypes || []).length ? 'Types ' + s.selectedDocTypes.join(', ') : ''].filter(Boolean).join(' / ');
+}
+function newLibraryId(lib) {
+    var key = 'db_' + Date.now(), id = key, suffix = 0;
+    while (lib.some(function (d) { return d.id === id; })) id = key + '_' + (++suffix);
+    return id;
+}
+
+// Update only the matching title, mode and data source.
 function saveDashboardToLibrary(silent) {
     if (!State.mode) { if (!silent) showToast('Start building a dashboard first.', 'warning'); return; }
     var name = (State.dashboardTitle || '').trim() || 'Untitled Dashboard';
@@ -1348,10 +1398,11 @@ function saveDashboardToLibrary(silent) {
     var snapshot = Object.assign({}, State, { savedAt: new Date().toISOString() });
     var idx = -1;
     for (var i = 0; i < lib.length; i++) {
-        if ((lib[i].name || '').toLowerCase() === name.toLowerCase() && lib[i].mode === State.mode) { idx = i; break; }
+        if ((lib[i].name || '').toLowerCase() === name.toLowerCase() && lib[i].mode === State.mode &&
+            lib[i].state && libraryScope(lib[i].state) === libraryScope(State)) { idx = i; break; }
     }
     var entry = {
-        id: (idx >= 0 && lib[idx].id) ? lib[idx].id : ('db_' + Date.now()),
+        id: (idx >= 0 && lib[idx].id) ? lib[idx].id : newLibraryId(lib),
         name: name, savedAt: snapshot.savedAt, mode: State.mode, style: State.selectedStyle, state: snapshot
     };
     if (idx >= 0) lib[idx] = entry; else lib.unshift(entry);
@@ -1368,7 +1419,10 @@ function openFromLibrary(id) {
     var lib = loadLibrary();
     var entry = null;
     for (var i = 0; i < lib.length; i++) { if (lib[i].id === id) { entry = lib[i]; break; } }
-    if (!entry || !entry.state) return;
+    if (!entry || !checkedBuild(entry.state)) {
+        showToast('Cannot open this saved build. Its settings are incomplete.', 'error');
+        return;
+    }
     closeMyDashboards();
     restoreDraft(entry.state);
     if (typeof applyModeTheme === 'function') applyModeTheme(State.mode);
@@ -1395,7 +1449,7 @@ function openFromLibrary(id) {
 
 function deleteFromLibrary(id) {
     var lib = loadLibrary().filter(function (d) { return d.id !== id; });
-    saveLibrary(lib);
+    if (!saveLibrary(lib)) return;
     updateMyDashboardsButton();
     var panel = document.getElementById('myDashboardsPanel');
     if (panel && panel.style.display !== 'none') panel.innerHTML = renderMyDashboardsPanel();
@@ -1436,8 +1490,8 @@ function importBuildFile(input) {
         try { snap = JSON.parse(e.target.result); }
         catch (err) { showToast('That file is not valid JSON.', 'error'); input.value = ''; return; }
         // Accept a raw State snapshot or a wrapped library entry {state:{...}}
-        if (snap && snap.state && !snap.mode) snap = snap.state;
-        if (!snap || !snap.mode) { showToast('That does not look like a dashboard build file.', 'error'); input.value = ''; return; }
+        if (snap && snap.state && typeof snap.state === 'object') snap = snap.state;
+        if (!checkedBuild(snap) || (!snap.dashboardTitle && !snap.selectedStyle && !snap.sourceName)) { showToast('That does not look like a dashboard build file.', 'error'); input.value = ''; return; }
         try {
             restoreDraft(snap);
             if (typeof applyModeTheme === 'function') applyModeTheme(State.mode);
@@ -1463,19 +1517,22 @@ function importBuildFile(input) {
         } catch (err2) { showToast('Could not open that build file.', 'error'); }
         input.value = '';
     };
+    reader.onerror = function () { input.value = ''; showToast('Could not read the build file.', 'error'); };
     reader.readAsText(file);
 }
 
 function renderMyDashboardsPanel() {
     var lib = loadLibrary();
-    var list = lib.length === 0
+    var list = readLibrary() === null
+        ? '<p>My Dashboards is unreadable or storage is unavailable. Export your current build before leaving.</p>'
+        : lib.length === 0
         ? '<p style="color:var(--wz-muted);padding:12px 0;">No saved dashboards yet. Build one and click <strong>Save current build</strong>, or just download it (downloads are saved here automatically).</p>'
         : lib.map(function (d) {
             var when = formatDraftTime(d.savedAt);
             var modeLabel = d.mode === 'content' ? 'Document' : d.mode === 'forms' ? 'Form' : 'Combined';
             return '<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #eee;">' +
                 '<div style="flex:1;min-width:0;"><strong>' + escapeHtml(d.name) + '</strong>' +
-                '<div style="font-size:0.8rem;color:var(--wz-muted);">' + escapeHtml(modeLabel) + ' dashboard &middot; saved ' + escapeHtml(when) + '</div></div>' +
+                '<div style="font-size:0.8rem;color:var(--wz-muted);">' + escapeHtml(modeLabel) + ' dashboard &middot; ' + escapeHtml(librarySourceLabel(d.state || {}) || 'Unspecified source') + ' &middot; saved ' + escapeHtml(when) + '</div></div>' +
                 '<button class="btn btn-primary btn-sm" onclick="openFromLibrary(\'' + escapeJSAttr(d.id) + '\')"><i class="bi bi-pencil-square"></i> Open</button>' +
                 '<button class="btn btn-secondary btn-sm" onclick="deleteFromLibrary(\'' + escapeJSAttr(d.id) + '\')" title="Remove"><i class="bi bi-trash"></i></button>' +
                 '</div>';

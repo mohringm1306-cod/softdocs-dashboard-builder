@@ -399,9 +399,9 @@ function getAvailableFields() {
     // column and render blank.
     var formSuffix = (State.mode === 'combined') ? ' (form)' : ''; // disambiguate vs same-named doc fields
     var docFields = (SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [])
-        .filter(f => State.selectedFields.includes(f.id));
+        .filter(f => hasSelection(State.selectedFields, f.id));
     var formFields = (SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [])
-        .filter(i => State.selectedInputIds.includes(i.id))
+        .filter(i => hasSelection(State.selectedInputIds, i.id))
         .map(i => ({ id: i.id, name: i.label, displayName: i.label + formSuffix, alias: i.label, type: 'text' }));
     if (State.mode === 'forms') return formFields;
     if (State.mode === 'combined') return docFields.concat(formFields);
@@ -436,9 +436,9 @@ function renderDetailFieldsStep() {
         </div>
         <div class="field-selection-grid">
             ${allCandidates.map(f => `
-                <div class="field-item ${State.styleConfig.detailFields.includes(f.id) ? 'selected' : ''}"
+                <div class="field-item ${hasSelection(State.styleConfig.detailFields, f.id) ? 'selected' : ''}"
                      onclick="toggleDetailField('${escapeJSAttr(f.id)}')">
-                    <input type="checkbox" ${State.styleConfig.detailFields.includes(f.id) ? 'checked' : ''}>
+                    <input type="checkbox" ${hasSelection(State.styleConfig.detailFields, f.id) ? 'checked' : ''}>
                     <span>${escapeHtml(f.displayName || f.name)}</span>
                 </div>
             `).join('')}
@@ -449,7 +449,7 @@ function renderDetailFieldsStep() {
 
 function toggleDetailField(fieldId) {
     fieldId = isNaN(fieldId) ? fieldId : Number(fieldId);
-    const idx = State.styleConfig.detailFields.indexOf(fieldId);
+    const idx = selectionIndex(State.styleConfig.detailFields, fieldId);
     if (idx >= 0) State.styleConfig.detailFields.splice(idx, 1);
     else State.styleConfig.detailFields.push(fieldId);
     renderStep();
@@ -892,9 +892,9 @@ function renderDocTypesStep() {
     const selectedCount = State.selectedDocTypes.length;
 
     const docTypesHtml = docTypes.map(dt => `
-        <div class="field-item ${State.selectedDocTypes.includes(dt.id) ? 'selected' : ''}"
+        <div class="field-item ${hasSelection(State.selectedDocTypes, dt.id) ? 'selected' : ''}"
              onclick="toggleDocType(${dt.id})">
-            <input type="checkbox" ${State.selectedDocTypes.includes(dt.id) ? 'checked' : ''}>
+            <input type="checkbox" ${hasSelection(State.selectedDocTypes, dt.id) ? 'checked' : ''}>
             <span class="field-name">${escapeHtml(dt.name)}</span>
         </div>
     `).join('');
@@ -924,7 +924,7 @@ function renderDocTypesStep() {
 }
 
 function toggleDocType(id) {
-    const idx = State.selectedDocTypes.indexOf(id);
+    const idx = selectionIndex(State.selectedDocTypes, id);
     if (idx === -1) {
         State.selectedDocTypes.push(id);
     } else {
@@ -1066,16 +1066,16 @@ function renderContentFieldsStep() {
         var badge = typeBadgeMap[f.type];
         var badgeHtml = badge ? `<span style="margin-left:auto;font-size:0.7rem;color:${badge[1]};opacity:0.8;" title="${escapeHtml(f.type)} field"><i class="bi bi-${badge[0]}"></i></span>` : '';
         return `
-        <div class="field-item ${State.selectedFields.includes(f.id) ? 'selected' : ''}"
+        <div class="field-item ${hasSelection(State.selectedFields, f.id) ? 'selected' : ''}"
              onclick="toggleField(${f.id})">
-            <input type="checkbox" ${State.selectedFields.includes(f.id) ? 'checked' : ''}>
+            <input type="checkbox" ${hasSelection(State.selectedFields, f.id) ? 'checked' : ''}>
             <span class="field-name">${escapeHtml(f.name)}</span>${badgeHtml}
         </div>`;
     }).join('');
 
     // Show selected fields as tags
     const selectedTags = State.selectedFields.map(id => {
-        const field = fields.find(f => f.id === id);
+        const field = fields.find(f => String(f.id) === String(id));
         return field ? `
             <span class="selected-tag">
                 ${escapeHtml(field.name)}
@@ -1164,9 +1164,9 @@ function renderFormFieldsStep() {
     }
 
     const inputsHtml = inputs.map(inp => `
-        <div class="field-item ${State.selectedInputIds.includes(inp.id) ? 'selected' : ''}"
+        <div class="field-item ${hasSelection(State.selectedInputIds, inp.id) ? 'selected' : ''}"
              onclick="toggleInputId('${escapeJSAttr(inp.id)}')">
-            <input type="checkbox" ${State.selectedInputIds.includes(inp.id) ? 'checked' : ''}>
+            <input type="checkbox" ${hasSelection(State.selectedInputIds, inp.id) ? 'checked' : ''}>
             <span class="field-name">${escapeHtml(inp.label)}</span>
         </div>
     `).join('');
@@ -1197,7 +1197,7 @@ function renderFormFieldsStep() {
 }
 
 function toggleField(id) {
-    const idx = State.selectedFields.indexOf(id);
+    const idx = selectionIndex(State.selectedFields, id);
     if (idx === -1) {
         State.selectedFields.push(id);
     } else {
@@ -1208,7 +1208,7 @@ function toggleField(id) {
 }
 
 function toggleInputId(id) {
-    const idx = State.selectedInputIds.indexOf(id);
+    const idx = selectionIndex(State.selectedInputIds, id);
     if (idx === -1) {
         State.selectedInputIds.push(id);
     } else {
@@ -1261,9 +1261,9 @@ function renderWorkflowStep() {
     const selectedCount = State.selectedWorkflowSteps.length;
 
     const stepsHtml = steps.map((s, idx) => `
-        <div class="field-item ${State.selectedWorkflowSteps.includes(s.id) ? 'selected' : ''}"
+        <div class="field-item ${hasSelection(State.selectedWorkflowSteps, s.id) ? 'selected' : ''}"
              onclick="toggleWorkflowStep('${escapeJSAttr(s.id)}')" style="position:relative;">
-            <input type="checkbox" ${State.selectedWorkflowSteps.includes(s.id) ? 'checked' : ''}>
+            <input type="checkbox" ${hasSelection(State.selectedWorkflowSteps, s.id) ? 'checked' : ''}>
             <span style="background:var(--primary);color:white;padding:2px 8px;border-radius:12px;font-size:0.75rem;margin-right:10px;">${idx + 1}</span>
             <span class="field-name">${escapeHtml(s.displayName)}</span>
         </div>
@@ -1296,7 +1296,7 @@ function renderWorkflowStep() {
 function toggleWorkflowStep(id) {
     // Coerce to number if numeric (Etrieve may return numeric IDs as strings via onclick)
     id = isNaN(id) ? id : Number(id);
-    const idx = State.selectedWorkflowSteps.indexOf(id);
+    const idx = selectionIndex(State.selectedWorkflowSteps, id);
     if (idx === -1) {
         State.selectedWorkflowSteps.push(id);
     } else {
@@ -1580,10 +1580,10 @@ function getFilterableFields() {
         // DocumentType is always in the SQL and always filterable
         // State.selectedDocTypes is an array of IDs; look up names from SimulatedData
         var allDocTypes = SimulatedData.documentTypes[(State.selectedArea && State.selectedArea.id)] || [];
-        var docTypeValues = allDocTypes.filter(function(d) { return (State.selectedDocTypes || []).indexOf(d.id) !== -1; }).map(function(d) { return d.name; });
+        var docTypeValues = allDocTypes.filter(function(d) { return hasSelection(State.selectedDocTypes, d.id); }).map(function(d) { return d.name; });
         contentFilterable.push({ id: 'doc_type', name: 'Document Type', values: docTypeValues, sqlAlias: 'DocumentType' });
         const fields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
-        fields.filter(f => State.selectedFields.includes(f.id)).forEach(function(f) {
+        fields.filter(f => hasSelection(State.selectedFields, f.id)).forEach(function(f) {
             contentFilterable.push({ id: f.id, name: f.name, values: f.values || [], sqlAlias: f.alias || f.name });
         });
         return contentFilterable;
@@ -1601,7 +1601,7 @@ function getFilterableFields() {
         var hasWorkflowField = State.selectedWorkflowSteps.length > 0 || State.selectedInputIds.includes('__currentStepName__');
         if (hasWorkflowField && steps.length > 0) {
             var stepValues = State.selectedWorkflowSteps.length > 0
-                ? steps.filter(s => State.selectedWorkflowSteps.includes(s.id)).map(s => s.displayName)
+                ? steps.filter(s => hasSelection(State.selectedWorkflowSteps, s.id)).map(s => s.displayName)
                 : steps.map(s => s.displayName);
             result.push({
                 id: 'workflow_step',
@@ -1621,7 +1621,7 @@ function getFilterableFields() {
         }
         // Add form input fields as filterable (user can type values manually)
         const inputs = SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [];
-        inputs.filter(i => State.selectedInputIds.includes(i.id)).forEach(i => {
+        inputs.filter(i => hasSelection(State.selectedInputIds, i.id)).forEach(i => {
             result.push({ id: i.id, name: i.label, values: [], sqlAlias: i.label });
         });
         return result;
@@ -1632,18 +1632,18 @@ function getFilterableFields() {
         // DocumentType is always in the content SQL and always filterable
         // State.selectedDocTypes is an array of IDs; look up names from SimulatedData
         var allCombinedDocTypes = SimulatedData.documentTypes[(State.selectedArea && State.selectedArea.id)] || [];
-        var combinedDocTypeValues = allCombinedDocTypes.filter(function(d) { return (State.selectedDocTypes || []).indexOf(d.id) !== -1; }).map(function(d) { return d.name; });
+        var combinedDocTypeValues = allCombinedDocTypes.filter(function(d) { return hasSelection(State.selectedDocTypes, d.id); }).map(function(d) { return d.name; });
         filterableFields.push({ id: 'doc_type', name: 'Document Type', values: combinedDocTypeValues, sqlAlias: 'DocumentType' });
 
         // Add all selected document fields (values may be empty for live Etrieve data)
         const docFields = SimulatedData.keyFields[(State.selectedArea && State.selectedArea.id)] || [];
-        const docFilterable = docFields.filter(f => State.selectedFields.includes(f.id))
+        const docFilterable = docFields.filter(f => hasSelection(State.selectedFields, f.id))
             .map(f => ({ id: f.id, name: f.name, values: f.values || [], sqlAlias: f.alias || f.name }));
         filterableFields.push.apply(filterableFields, docFilterable);
 
         // Add form input fields
         const formInputs = SimulatedData.formInputIds[(State.selectedTemplate && State.selectedTemplate.id)] || [];
-        formInputs.filter(i => State.selectedInputIds.includes(i.id)).forEach(i => {
+        formInputs.filter(i => hasSelection(State.selectedInputIds, i.id)).forEach(i => {
             filterableFields.push({ id: i.id, name: i.label, values: [], sqlAlias: i.label });
         });
 
@@ -1660,7 +1660,7 @@ function getFilterableFields() {
         var hasWorkflowCombined = State.selectedWorkflowSteps.length > 0 || State.selectedInputIds.includes('__currentStepName__');
         if (hasWorkflowCombined && steps.length > 0) {
             var stepVals = State.selectedWorkflowSteps.length > 0
-                ? steps.filter(s => State.selectedWorkflowSteps.includes(s.id)).map(s => s.displayName)
+                ? steps.filter(s => hasSelection(State.selectedWorkflowSteps, s.id)).map(s => s.displayName)
                 : steps.map(s => s.displayName);
             filterableFields.push({
                 id: 'workflow_step',
