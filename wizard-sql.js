@@ -335,17 +335,17 @@ function generateFormsSQL() {
         'ActiveTask ' + _Q.AS + ' (\n' +
         '   ' + _Q.SL + ' tq.*,\n' +
         '      ' + _Q.RN + '() ' + _Q.OV + ' (' + _Q.PB + ' tq.PackageId\n' +
-        '         ' + _Q.OB + ' ' + _Q.CS + ' ' + _Q.WN + ' tq.[Status] = 3 ' + _Q.TN + ' 0 ' + _Q.EL + ' 1 ' + _Q.EN + ',\n' +
+        '         ' + _Q.OB + ' ' + _Q.CS + ' ' + _Q.WN + ' tq.[Status] = 3 ' + _Q.TN + ' 0 ' + _Q.WN + ' tq.[Status] ' + _Q.IN + ' (7, 8) ' + _Q.TN + ' 1 ' + _Q.EL + ' 2 ' + _Q.EN + ',\n' +
         '                  tq.LastUpdateDate ' + _Q.DS + ', tq.TaskQueueID ' + _Q.DS + ') ' + _Q.AS + ' rn\n' +
         '   ' + _Q.FR + ' reporting.central_flow_TaskQueue tq\n' +
-        '   ' + _Q.WH + ' tq.[Status] ' + _Q.NI + ' (7, 8)\n' +
         ')\n' +
-        '-- NOTE: TaskQueue KEEPS closed task rows (3 = open, 7 / 8 = closed, 9999 = error),\n' +
-        '-- so ActiveTask has to exclude the closed ones and rank open ahead of errored.\n' +
-        '-- Ranking by TaskQueueID, a GUID, picks an arbitrary row out of the package\n' +
-        '-- history: a finished task then reads as In Progress and its dead taskId lands in\n' +
-        '-- the View link, where Central spins forever because the SPA resolves it through\n' +
-        '-- /flow/api/user-dashboard/packages?taskId=, which only returns OPEN tasks.\n' +
+        '-- NOTE: TaskQueue holds the live tokens of each package: 3 = open task in a queue,\n' +
+        '-- 7 = waiting on an external e-signer, 8 = e-sign opt-out, 9999 = error. 7 and 8\n' +
+        '-- are OPEN, so a package parked at a signature step reads In Progress at that step.\n' +
+        '-- ActiveTask ranks an open queue task first, then a signature wait, then errors.\n' +
+        '-- Only a status 3 task feeds TaskID and the taskId View link: Central resolves\n' +
+        '-- /flow/api/user-dashboard/packages?taskId= only for an open task the viewer owns,\n' +
+        '-- so a signature wait keeps the package link.\n' +
         '-- NOTE: LatestPackage + ActiveTask collapse each form to its most recent package and\n' +
         '-- current task, so a resubmitted form or a parallel / multi-signer step shows as ONE\n' +
         '-- row, not one row per package or per active task.\n' +
@@ -370,12 +370,13 @@ function generateFormsSQL() {
         sql += ',\n   ' + _Q.RP + "(ps.Name, '_', ' ') " + _Q.AS + ' CurrentStepName';
     }
 
-    // A missing queue row does not establish completion. Only an open
-    // task on an active package may supply a decision target.
+    // A missing queue row does not establish completion. Status 7 / 8 tokens (waiting
+    // on an e-signer, e-sign opt-out) are open, so they read In Progress, but only an
+    // open status 3 task on an active package may supply a decision target.
     sql += ',\n   ' + _Q.CS +
         ' ' + _Q.WN + " pd.PackageStatus = 100 " + _Q.TN + " 'Completed'" +
         ' ' + _Q.WN + " tq.[Status] = 9999 " + _Q.TN + " 'Error'" +
-        ' ' + _Q.WN + " pd.PackageStatus = 2 " + _Q.AN + " tq.[Status] = 3 " + _Q.TN + " 'In Progress'" +
+        ' ' + _Q.WN + " pd.PackageStatus = 2 " + _Q.AN + " tq.[Status] " + _Q.IN + " (3, 7, 8) " + _Q.TN + " 'In Progress'" +
         ' ' + _Q.EL + " 'Unresolved' " + _Q.EN + ' ' + _Q.AS + ' FormStatus';
 
     var style = State.selectedStyle || 'simple-status';
